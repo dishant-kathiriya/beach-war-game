@@ -6,7 +6,7 @@
 - [x] Step 4: Money and HUD (step-04.md)
 - [x] Step 5: Waves (step-05.md)
 - [x] Step 6: Shop and loadout (step-06.md)
-- [ ] Step 7: More enemies (step-07.md)
+- [x] Step 7: More enemies (step-07.md)
 - [ ] Step 8: Warships (step-08.md)
 - [ ] Step 9: Aircraft (step-09.md)
 - [ ] Step 10: Boss waves (step-10.md)

@@ -151,7 +151,14 @@ export function createHud({ onRestart, onStartEarly } = {}) {
   const activePopups = [];
   const tempWorld = new THREE.Vector3();
 
-  const LARGE_POPUP_KINDS = new Set(['boat', 'landing_craft', 'jeep', 'tank', 'helicopter']);
+  const LARGE_POPUP_KINDS = new Set([
+    'boat',
+    'landing_craft',
+    'jeep',
+    'tank',
+    'helicopter',
+    'patrol_warship',
+  ]);
 
   function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
     const pCfg = ECONOMY_CONFIG.popup;

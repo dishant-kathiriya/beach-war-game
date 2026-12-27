@@ -538,6 +538,111 @@ function createHelicopterModel(cfg, enemyId) {
   return { root, hitbox, mainRotor, tailRotor, healthBar, flashMaterials };
 }
 
+function createPatrolWarshipModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `PatrolWarship_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.68, metalness = 0.38) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const hullMat = makeMat(c.hull);
+  const waterlineMat = makeMat(c.waterline, 0.78, 0.18);
+  const deckMat = makeMat(c.deck, 0.76, 0.25);
+  const bridgeMat = makeMat(c.bridge, 0.66, 0.32);
+  const turretMat = makeMat(c.turret, 0.5, 0.62);
+  const accentMat = makeMat(c.accent, 0.58, 0.22);
+  const windowMat = makeMat(c.window, 0.18, 0.68);
+
+  // Hull aligned along +Z (bow at +Z, stern at -Z)
+  const waterline = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.7, 12.6), waterlineMat);
+  waterline.position.set(0, 0.25, -0.3);
+  root.add(waterline);
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.45, 12.2), hullMat);
+  hull.position.set(0, 1.15, -0.4);
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  root.add(hull);
+
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(2.7, 3.2, 4), hullMat);
+  bow.rotation.x = Math.PI / 2;
+  bow.rotation.z = Math.PI / 4;
+  bow.scale.set(1, 1, 0.56);
+  bow.position.set(0, 1.15, 7.0);
+  bow.castShadow = true;
+  root.add(bow);
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.22, 11.4), deckMat);
+  deck.position.set(0, 1.94, -0.4);
+  deck.receiveShadow = true;
+  root.add(deck);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(3.9, 0.2, 11.2), accentMat);
+  stripe.position.set(0, 1.62, -0.4);
+  root.add(stripe);
+
+  // Bridge superstructure + radar mast
+  const bridgeBase = new THREE.Mesh(new THREE.BoxGeometry(2.55, 1.7, 3.8), bridgeMat);
+  bridgeBase.position.set(0, 2.85, -0.6);
+  bridgeBase.castShadow = true;
+  root.add(bridgeBase);
+
+  const bridgeTop = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.05, 2.4), bridgeMat);
+  bridgeTop.position.set(0, 4.1, -0.35);
+  bridgeTop.castShadow = true;
+  root.add(bridgeTop);
+
+  const bridgeWindow = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.34, 0.14), windowMat);
+  bridgeWindow.position.set(0, 4.22, 0.86);
+  root.add(bridgeWindow);
+
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 1.8, 8), turretMat);
+  mast.position.set(0, 5.4, -0.5);
+  root.add(mast);
+
+  const radarBar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.16, 0.18), accentMat);
+  radarBar.position.set(0, 6.0, -0.5);
+  root.add(radarBar);
+
+  function buildDeckTurret(zOffset) {
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 2.38, zOffset);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.72, 1.55), turretMat);
+    body.castShadow = true;
+    pivot.add(body);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.5, 8), turretMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.08, 1.55);
+    barrel.castShadow = true;
+    pivot.add(barrel);
+    root.add(pivot);
+    return pivot;
+  }
+
+  const frontTurretPivot = buildDeckTurret(3.3);
+  const rearTurretPivot = buildDeckTurret(-4.4);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return {
+    root,
+    hitbox,
+    frontTurretPivot,
+    rearTurretPivot,
+    radarBar,
+    healthBar,
+    flashMaterials,
+  };
+}
+
 export function createEnemyManager({
   scene,
   beach,
@@ -559,6 +664,7 @@ export function createEnemyManager({
     'landing_craft',
     'tank',
     'helicopter',
+    'patrol_warship',
   ]);
   let nextId = 1;
   let spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
@@ -772,6 +878,45 @@ export function createEnemyManager({
     return entity;
   }
 
+  function spawnPatrolWarship({ hpMultiplier = 1, laneX = null } = {}) {
+    const cfg = ENEMIES.patrol_warship;
+    const id = nextId++;
+    const model = createPatrolWarshipModel(cfg, id);
+    const startX = laneX !== null
+      ? THREE.MathUtils.clamp(laneX, cfg.patrolXMin * 0.7, cfg.patrolXMax * 0.7)
+      : randomRange(cfg.patrolXMin * 0.6, cfg.patrolXMax * 0.6);
+    const patrolZ = randomRange(cfg.patrolZMin, cfg.patrolZMax);
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
+    model.root.position.set(startX, 0, cfg.spawnZ);
+    enemyGroup.add(model.root);
+
+    const entity = {
+      id,
+      typeId: 'patrol_warship',
+      kind: 'patrol_warship',
+      hitType: 'enemyBoat',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dead: false,
+      rewardPaid: false,
+      state: 'approaching',
+      patrolZ,
+      patrolDir: Math.random() < 0.5 ? -1 : 1,
+      wakeTimer: 0,
+      sinkTimer: 0,
+      bobPhase: Math.random() * Math.PI * 2,
+      fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
+      nextTurret: 0,
+      flashTimer: 0,
+      cfg,
+      model,
+    };
+
+    enemies.set(id, entity);
+    return entity;
+  }
+
   function spawnEnemy(typeId, opts = {}) {
     if (typeId === 'rifle_soldier' || typeId === 'heavy_gunner') {
       const sCfg = ENEMIES[typeId];
@@ -792,6 +937,9 @@ export function createEnemyManager({
     }
     if (typeId === 'helicopter') {
       return spawnHelicopter(opts);
+    }
+    if (typeId === 'patrol_warship') {
+      return spawnPatrolWarship(opts);
     }
     return null;
   }
@@ -831,7 +979,10 @@ export function createEnemyManager({
 
     if (enemy.hp <= 0) {
       enemy.dead = true;
-      enemy.state = enemy.kind === 'boat' || enemy.kind === 'landing_craft' ? 'sinking' : 'dying';
+      enemy.state =
+        enemy.kind === 'boat' || enemy.kind === 'landing_craft' || enemy.kind === 'patrol_warship'
+          ? 'sinking'
+          : 'dying';
       enemy.stateTimer = 0;
       enemy.model.healthBar.group.visible = false;
 
@@ -1144,6 +1295,100 @@ export function createEnemyManager({
     }
   }
 
+  function updatePatrolWarship(enemy, dt, elapsed) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+
+    if (enemy.model.radarBar) {
+      enemy.model.radarBar.rotation.y += dt * 3.0;
+    }
+
+    if (enemy.dead) {
+      enemy.sinkTimer += dt;
+      const t = Math.min(1, enemy.sinkTimer / cfg.sinkDuration);
+      root.position.y = -t * 5.2;
+      root.rotation.z = t * 0.32;
+      root.rotation.x = -t * 0.16;
+      if (t >= 1) {
+        removeEnemyMesh(enemy);
+        enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    root.position.y = Math.sin(elapsed * cfg.bobSpeed + enemy.bobPhase) * cfg.bobAmp;
+
+    if (enemy.state === 'approaching') {
+      root.position.z += cfg.approachSpeed * dt;
+      root.rotation.y = 0;
+      if (root.position.z >= enemy.patrolZ) {
+        root.position.z = enemy.patrolZ;
+        enemy.state = 'patrolling';
+      }
+    } else if (enemy.state === 'patrolling') {
+      root.position.x += enemy.patrolDir * cfg.patrolSpeed * dt;
+      if (root.position.x >= cfg.patrolXMax) {
+        root.position.x = cfg.patrolXMax;
+        enemy.patrolDir = -1;
+      } else if (root.position.x <= cfg.patrolXMin) {
+        root.position.x = cfg.patrolXMin;
+        enemy.patrolDir = 1;
+      }
+      const targetYaw = enemy.patrolDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      root.rotation.y += (targetYaw - root.rotation.y) * Math.min(1, dt * 3.2);
+    }
+
+    enemy.wakeTimer -= dt;
+    if (enemy.wakeTimer <= 0) {
+      enemy.wakeTimer = cfg.wakeInterval;
+      const sternX = root.position.x - Math.sin(root.rotation.y) * 7.0;
+      const sternZ = root.position.z - Math.cos(root.rotation.y) * 7.0;
+      projectiles.spawnWake(sternX, sternZ);
+    }
+
+    // Track bunker with both rotating deck gun turrets
+    const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
+    const worldAimYaw = Math.atan2(bx - root.position.x, bz - root.position.z);
+    if (enemy.model.frontTurretPivot) {
+      enemy.model.frontTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
+    }
+    if (enemy.model.rearTurretPivot) {
+      enemy.model.rearTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
+    }
+
+    if (enemy.state === 'patrolling' || root.position.z > -72) {
+      enemy.fireCooldown -= dt;
+      if (enemy.fireCooldown <= 0) {
+        enemy.fireCooldown = cfg.fireInterval;
+        const activeTurret = enemy.nextTurret % 2 === 0
+          ? enemy.model.frontTurretPivot
+          : enemy.model.rearTurretPivot;
+        enemy.nextTurret += 1;
+        root.updateMatrixWorld(true);
+        const muzzleStart = new THREE.Vector3(0, 0.15, 2.7);
+        activeTurret.localToWorld(muzzleStart);
+
+        const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
+        const end = troopHit
+          ? troopHit.position.clone()
+          : new THREE.Vector3(
+              bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
+              by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
+              bz,
+            );
+        projectiles.spawnEnemyTracer({
+          start: muzzleStart,
+          end,
+          color: cfg.tracerColor,
+          speed: cfg.tracerSpeed,
+        });
+        if (!troopHit && onBaseDamage) {
+          onBaseDamage(cfg.attackDamage);
+        }
+      }
+    }
+  }
+
   function update(dt, elapsed, { spawningEnabled = true, camera = null } = {}) {
     if (spawningEnabled) {
       spawnTimer -= dt;
@@ -1176,6 +1421,8 @@ export function createEnemyManager({
         updateGroundVehicle(enemy, dt);
       } else if (enemy.kind === 'helicopter') {
         updateHelicopter(enemy, dt, elapsed);
+      } else if (enemy.kind === 'patrol_warship') {
+        updatePatrolWarship(enemy, dt, elapsed);
       }
     }
   }
@@ -1220,7 +1467,7 @@ export function createEnemyManager({
 
   function getActiveCounts() {
     return {
-      boats: countByKind('boat') + countByKind('landing_craft'),
+      boats: countByKind('boat') + countByKind('landing_craft') + countByKind('patrol_warship'),
       soldiers: countByKind('soldier') + countByKind('heavy_gunner'),
       vehicles: countByKind('jeep') + countByKind('tank'),
       aircraft: countByKind('helicopter'),
