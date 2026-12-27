@@ -29,6 +29,7 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     </div>
 
     <div class="wave-banner" id="hud-wave-banner" hidden></div>
+    <div class="warning-banner" id="hud-warning-banner" hidden></div>
 
     <div class="break-card" id="hud-break-card" hidden>
       <div class="break-title" id="hud-break-title">WAVE 1 CLEAR</div>
@@ -111,6 +112,7 @@ export function createHud({ onRestart, onStartEarly } = {}) {
   const waveTitle = root.querySelector('#hud-wave-title');
   const waveSub = root.querySelector('#hud-wave-sub');
   const waveBanner = root.querySelector('#hud-wave-banner');
+  const warningBanner = root.querySelector('#hud-warning-banner');
   const breakCard = root.querySelector('#hud-break-card');
   const breakTitle = root.querySelector('#hud-break-title');
   const breakBonus = root.querySelector('#hud-break-bonus');
@@ -158,6 +160,8 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     'tank',
     'helicopter',
     'patrol_warship',
+    'dogfighter',
+    'fighter_jet',
   ]);
 
   function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
@@ -221,7 +225,7 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     activePopups.length = 0;
   }
 
-  function update(state, baseState, economyState, waveState) {
+  function update(state, baseState, economyState, waveState, warningState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     const isVictory = Boolean(waveState && waveState.victory);
     const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
@@ -257,6 +261,13 @@ export function createHud({ onRestart, onStartEarly } = {}) {
       } else {
         waveBanner.hidden = true;
       }
+    }
+
+    if (warningState && warningState.timer > 0 && !isGameOver && !isVictory) {
+      warningBanner.hidden = false;
+      warningBanner.textContent = warningState.text;
+    } else {
+      warningBanner.hidden = true;
     }
 
     if (baseState) {

@@ -66,6 +66,16 @@ function init() {
     gameOver: false,
   };
 
+  const warningState = {
+    text: '',
+    timer: 0,
+  };
+
+  function onAircraftWarning(text, duration = 1.8) {
+    warningState.text = text;
+    warningState.timer = Math.max(warningState.timer, duration);
+  }
+
   function onBaseDamage(amount) {
     if (baseState.gameOver || waves.getState().victory) return;
     baseState.health = Math.max(0, baseState.health - amount);
@@ -89,6 +99,7 @@ function init() {
     beach,
     projectiles,
     onBaseDamage,
+    onAircraftWarning,
     onTroopShot(damage) {
       if (!troops || troops.getOccupiedSlots() === 0) return null;
       if (Math.random() < SHOP_CONFIG.strayEnemyShotChanceToTroop) {
@@ -208,6 +219,8 @@ function init() {
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
     baseState.gameOver = false;
+    warningState.text = '';
+    warningState.timer = 0;
     document.body.classList.remove('is-gameover', 'is-break', 'is-victory');
 
     economy.reset();
@@ -267,6 +280,9 @@ function init() {
     if (baseState.damageFlash > 0) {
       baseState.damageFlash = Math.max(0, baseState.damageFlash - dt);
     }
+    if (warningState.timer > 0) {
+      warningState.timer = Math.max(0, warningState.timer - dt);
+    }
 
     const waveStateBefore = waves.getState();
     if (!baseState.gameOver && !waveStateBefore.victory) {
@@ -288,7 +304,7 @@ function init() {
     projectiles.update(dt);
     economy.update(dt);
     hud.updatePopups(dt, camera);
-    hud.update(combat.getState(), baseState, economy.getState(), waveState);
+    hud.update(combat.getState(), baseState, economy.getState(), waveState, warningState);
     shop.update({
       waveState,
       economyState: economy.getState(),

@@ -223,7 +223,7 @@ export const AIM_CONFIG = {
   minYaw: -0.96,
   maxYaw: 0.96,
   minPitch: -0.3,
-  maxPitch: 0.49,
+  maxPitch: 0.88,
   smoothSpeed: 18,
   defaultTargetDistance: 120,
 };

@@ -392,8 +392,19 @@ export function createTroopManager({ scene, enemies, projectiles }) {
       }
 
       if (enemies && enemies.damageEnemy) {
-        const damageType = troop.cfg.id === 'rocket_soldier' ? 'rocket' : 'bullet';
-        enemies.damageEnemy(target.id, troop.cfg.damage, targetPos, { damageType });
+        let damageType = 'bullet';
+        let multiplier = 1;
+        if (troop.cfg.id === 'rocket_soldier') {
+          const isAir =
+            target.kind === 'dogfighter' ||
+            target.kind === 'fighter_jet' ||
+            target.kind === 'helicopter';
+          damageType = isAir ? 'anti_air' : 'rocket';
+          if (isAir && troop.cfg.antiAirMultiplier) {
+            multiplier = troop.cfg.antiAirMultiplier;
+          }
+        }
+        enemies.damageEnemy(target.id, troop.cfg.damage, targetPos, { damageType, multiplier });
       }
     }
 

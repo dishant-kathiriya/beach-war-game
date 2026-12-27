@@ -643,11 +643,140 @@ function createPatrolWarshipModel(cfg, enemyId) {
   };
 }
 
+function createDogfighterModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `Dogfighter_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.55, metalness = 0.35) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const bodyMat = makeMat(c.body);
+  const wingMat = makeMat(c.wings, 0.62, 0.28);
+  const tailMat = makeMat(c.tail, 0.52, 0.25);
+  const glassMat = makeMat(c.glass, 0.2, 0.65);
+  const propMat = makeMat(c.prop, 0.4, 0.72);
+
+  // Local nose faces +Z
+  const fuselage = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.95, 4.1), bodyMat);
+  fuselage.castShadow = true;
+  root.add(fuselage);
+
+  const wings = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 1.35), wingMat);
+  wings.position.set(0, 0.05, 0.35);
+  wings.castShadow = true;
+  root.add(wings);
+
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.52, 1.15), glassMat);
+  canopy.position.set(0, 0.56, 0.1);
+  root.add(canopy);
+
+  const tailFin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.15, 0.95), tailMat);
+  tailFin.position.set(0, 0.65, -1.75);
+  root.add(tailFin);
+
+  const tailPlane = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.65), tailMat);
+  tailPlane.position.set(0, 0.15, -1.85);
+  root.add(tailPlane);
+
+  const propPivot = new THREE.Group();
+  propPivot.position.set(0, 0, 2.15);
+  const bladeA = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.16, 0.08), propMat);
+  const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.9, 0.08), propMat);
+  propPivot.add(bladeA, bladeB);
+  root.add(propPivot);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, propPivot, healthBar, flashMaterials };
+}
+
+function createFighterJetModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `FighterJet_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.42, metalness = 0.55) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const bodyMat = makeMat(c.body);
+  const wingMat = makeMat(c.wings);
+  const accentMat = makeMat(c.accent, 0.5, 0.3);
+  const glassMat = makeMat(c.glass, 0.15, 0.72);
+  const burnerMat = new THREE.MeshBasicMaterial({
+    color: c.afterburner,
+    transparent: true,
+    opacity: 0.9,
+  });
+
+  // Sleek jet facing +Z
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 5.6), bodyMat);
+  body.castShadow = true;
+  root.add(body);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.68, 2.1, 4), bodyMat);
+  nose.rotation.x = Math.PI / 2;
+  nose.rotation.z = Math.PI / 4;
+  nose.position.set(0, 0, 3.85);
+  root.add(nose);
+
+  const wingL = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 2.2), wingMat);
+  wingL.position.set(-1.95, -0.05, -0.5);
+  wingL.rotation.y = 0.42;
+  wingL.castShadow = true;
+  root.add(wingL);
+
+  const wingR = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.14, 2.2), wingMat);
+  wingR.position.set(1.95, -0.05, -0.5);
+  wingR.rotation.y = -0.42;
+  wingR.castShadow = true;
+  root.add(wingR);
+
+  for (const side of [-1, 1]) {
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.18, 0.55), accentMat);
+    stripe.position.set(side * 2.25, 0.02, -0.6);
+    root.add(stripe);
+
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 1.3), accentMat);
+    fin.position.set(side * 0.55, 0.68, -2.35);
+    fin.rotation.z = side * -0.25;
+    root.add(fin);
+  }
+
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 1.65), glassMat);
+  canopy.position.set(0, 0.52, 1.25);
+  root.add(canopy);
+
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.2, 8), burnerMat);
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.set(0, 0, -3.8);
+  root.add(flame);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, flame, burnerMat, healthBar, flashMaterials };
+}
+
 export function createEnemyManager({
   scene,
   beach,
   projectiles,
   onBaseDamage,
+  onAircraftWarning,
   onTroopShot,
   onEnemyKilled,
 }) {
@@ -656,6 +785,9 @@ export function createEnemyManager({
   scene.add(enemyGroup);
 
   const enemies = new Map();
+  const fallingBombs = [];
+  const bombGeo = new THREE.SphereGeometry(0.38, 8, 6);
+  const bombMat = new THREE.MeshBasicMaterial({ color: 0xff9f38 });
   const IMPLEMENTED_TYPES = new Set([
     'rifle_soldier',
     'speedboat',
@@ -665,6 +797,8 @@ export function createEnemyManager({
     'tank',
     'helicopter',
     'patrol_warship',
+    'dogfighter',
+    'fighter_jet',
   ]);
   let nextId = 1;
   let spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
@@ -941,7 +1075,91 @@ export function createEnemyManager({
     if (typeId === 'patrol_warship') {
       return spawnPatrolWarship(opts);
     }
+    if (typeId === 'dogfighter') {
+      return spawnDogfighter(opts);
+    }
+    if (typeId === 'fighter_jet') {
+      return spawnFighterJet(opts);
+    }
     return null;
+  }
+
+  function spawnDogfighter({ hpMultiplier = 1 } = {}) {
+    const cfg = ENEMIES.dogfighter;
+    const id = nextId++;
+    const model = createDogfighterModel(cfg, id);
+    const orbitAngle = Math.random() * Math.PI * 2;
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
+    model.root.position.set(
+      Math.cos(orbitAngle) * cfg.orbitRadiusX,
+      cfg.baseAltitude,
+      cfg.orbitCenterZ + Math.sin(orbitAngle) * cfg.orbitRadiusZ,
+    );
+    enemyGroup.add(model.root);
+
+    const entity = {
+      id,
+      typeId: 'dogfighter',
+      kind: 'dogfighter',
+      hitType: 'enemyBoat',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dead: false,
+      rewardPaid: false,
+      state: 'orbiting',
+      stateTimer: 0,
+      orbitAngle,
+      orbitDir: Math.random() < 0.5 ? 1 : -1,
+      fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
+      flashTimer: 0,
+      cfg,
+      model,
+    };
+
+    enemies.set(id, entity);
+    return entity;
+  }
+
+  function spawnFighterJet({ hpMultiplier = 1 } = {}) {
+    const cfg = ENEMIES.fighter_jet;
+    const id = nextId++;
+    const model = createFighterJetModel(cfg, id);
+    const direction = Math.random() < 0.5 ? 1 : -1;
+    const passY = randomRange(cfg.passYMin, cfg.passYMax);
+    const passZ = randomRange(cfg.passZMin, cfg.passZMax);
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
+    model.root.position.set(-direction * cfg.passStartX, passY, passZ);
+    enemyGroup.add(model.root);
+
+    const entity = {
+      id,
+      typeId: 'fighter_jet',
+      kind: 'fighter_jet',
+      hitType: 'enemyBoat',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dead: false,
+      rewardPaid: false,
+      state: 'warning',
+      stateTimer: cfg.warningDuration,
+      direction,
+      passY,
+      passZ,
+      droppedBomb: false,
+      cooldownTimer: 0,
+      flashTimer: 0,
+      cfg,
+      model,
+    };
+
+    if (onAircraftWarning) {
+      onAircraftWarning('FIGHTER JET INCOMING!', cfg.warningDuration);
+    }
+
+    enemies.set(id, entity);
+    return entity;
   }
 
   function removeEnemyMesh(enemy) {
@@ -955,15 +1173,20 @@ export function createEnemyManager({
     for (const mat of enemy.model.flashMaterials) {
       mat.dispose();
     }
+    if (enemy.model.burnerMat) {
+      enemy.model.burnerMat.dispose();
+    }
   }
 
-  function damageEnemy(enemyId, amount, hitPoint, { damageType = 'bullet' } = {}) {
+  function damageEnemy(enemyId, amount, hitPoint, { damageType = 'bullet', multiplier = 1 } = {}) {
     const enemy = enemies.get(enemyId);
     if (!enemy || enemy.dead) return false;
 
-    let finalDamage = amount;
+    let finalDamage = amount * multiplier;
     if (damageType === 'rocket' && enemy.cfg.rocketDamageMultiplier) {
       finalDamage *= enemy.cfg.rocketDamageMultiplier;
+    } else if (damageType === 'anti_air' && multiplier === 1 && enemy.cfg.antiAirVulnerable) {
+      finalDamage *= 1.6;
     } else if (damageType === 'airstrike' && enemy.cfg.airstrikeDamageMultiplier) {
       finalDamage *= enemy.cfg.airstrikeDamageMultiplier;
     }
@@ -1423,6 +1646,142 @@ export function createEnemyManager({
         updateHelicopter(enemy, dt, elapsed);
       } else if (enemy.kind === 'patrol_warship') {
         updatePatrolWarship(enemy, dt, elapsed);
+      } else if (enemy.kind === 'dogfighter') {
+        updateDogfighter(enemy, dt, elapsed);
+      } else if (enemy.kind === 'fighter_jet') {
+        updateFighterJet(enemy, dt, elapsed);
+      }
+    }
+
+    // Update falling jet bombs
+    for (let i = fallingBombs.length - 1; i >= 0; i--) {
+      const b = fallingBombs[i];
+      b.mesh.position.x += b.vx * dt;
+      b.mesh.position.y -= b.fallSpeed * dt;
+      b.mesh.position.z += b.vz * dt;
+      if (b.mesh.position.y <= b.targetY) {
+        projectiles.spawnSplash(b.mesh.position.clone(), new THREE.Vector3(0, 1, 0), 'enemyBoat');
+        const troopHit = onTroopShot ? onTroopShot(b.damage) : null;
+        if (!troopHit && onBaseDamage) {
+          onBaseDamage(b.damage);
+        }
+        enemyGroup.remove(b.mesh);
+        fallingBombs.splice(i, 1);
+      }
+    }
+  }
+
+  function updateDogfighter(enemy, dt, elapsed) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+
+    if (enemy.model.propPivot) {
+      enemy.model.propPivot.rotation.z += dt * cfg.propSpeed;
+    }
+
+    if (enemy.dead) {
+      enemy.stateTimer += dt;
+      const t = Math.min(1, enemy.stateTimer / cfg.crashDuration);
+      root.position.y -= dt * 9.5;
+      root.rotation.z += dt * 3.8;
+      root.rotation.x = t * 0.65;
+      if (t >= 1 || root.position.y < -1.5) {
+        removeEnemyMesh(enemy);
+        enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    const prevX = root.position.x;
+    const prevZ = root.position.z;
+    enemy.orbitAngle += dt * cfg.orbitSpeed * enemy.orbitDir;
+
+    const nextX = Math.cos(enemy.orbitAngle) * cfg.orbitRadiusX;
+    const nextZ = cfg.orbitCenterZ + Math.sin(enemy.orbitAngle) * cfg.orbitRadiusZ;
+    const nextY = cfg.baseAltitude + Math.sin(elapsed * 1.4 + enemy.id) * cfg.altitudeAmp;
+
+    root.position.set(nextX, nextY, nextZ);
+    const vx = nextX - prevX;
+    const vz = nextZ - prevZ;
+    if (Math.hypot(vx, vz) > 0.001) {
+      root.rotation.y = Math.atan2(vx, vz);
+    }
+    root.rotation.z = enemy.orbitDir * cfg.bankAngle;
+
+    enemy.fireCooldown -= dt;
+    if (enemy.fireCooldown <= 0) {
+      enemy.fireCooldown = cfg.fireInterval;
+      fireEnemyShot(root, -0.35, 1.4, cfg);
+    }
+  }
+
+  function updateFighterJet(enemy, dt, elapsed) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+
+    if (enemy.model.flame) {
+      enemy.model.flame.scale.y = 0.85 + Math.sin(elapsed * 42) * 0.2;
+    }
+
+    if (enemy.dead) {
+      enemy.stateTimer += dt;
+      const t = Math.min(1, enemy.stateTimer / cfg.crashDuration);
+      root.position.x += enemy.direction * cfg.passSpeed * 0.4 * dt;
+      root.position.y -= dt * 11.0;
+      root.rotation.z += dt * 3.5;
+      root.rotation.x = t * 0.55;
+      if (t >= 1 || root.position.y < -1.5) {
+        removeEnemyMesh(enemy);
+        enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    if (enemy.state === 'warning') {
+      enemy.stateTimer -= dt;
+      root.position.set(-enemy.direction * cfg.passStartX, enemy.passY, enemy.passZ);
+      root.rotation.set(0, enemy.direction > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
+      if (enemy.stateTimer <= 0) {
+        enemy.state = 'bombing_run';
+        enemy.droppedBomb = false;
+      }
+    } else if (enemy.state === 'bombing_run') {
+      root.position.x += enemy.direction * cfg.passSpeed * dt;
+      root.position.y = enemy.passY + Math.sin(elapsed * 2.5 + enemy.id) * 0.3;
+      root.rotation.set(0, enemy.direction > 0 ? Math.PI / 2 : -Math.PI / 2, enemy.direction * 0.14);
+
+      if (!enemy.droppedBomb && Math.abs(root.position.x) <= cfg.bombDropXRange) {
+        enemy.droppedBomb = true;
+        const bombMesh = new THREE.Mesh(bombGeo, bombMat);
+        bombMesh.position.set(root.position.x, root.position.y - 0.7, root.position.z);
+        enemyGroup.add(bombMesh);
+        const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
+        const fallTime = Math.max(0.5, (bombMesh.position.y - by) / cfg.bombFallSpeed);
+        fallingBombs.push({
+          mesh: bombMesh,
+          vx: (bx - bombMesh.position.x) / fallTime,
+          vz: (bz - bombMesh.position.z) / fallTime,
+          fallSpeed: cfg.bombFallSpeed,
+          targetY: by,
+          damage: cfg.bombDamage,
+        });
+      }
+
+      if (Math.abs(root.position.x) >= cfg.passStartX) {
+        enemy.state = 'cooldown';
+        enemy.cooldownTimer = cfg.cooldownBetweenRuns;
+      }
+    } else if (enemy.state === 'cooldown') {
+      enemy.cooldownTimer -= dt;
+      if (enemy.cooldownTimer <= 0) {
+        enemy.direction = -enemy.direction;
+        enemy.passY = randomRange(cfg.passYMin, cfg.passYMax);
+        enemy.passZ = randomRange(cfg.passZMin, cfg.passZMax);
+        enemy.state = 'warning';
+        enemy.stateTimer = cfg.warningDuration;
+        if (onAircraftWarning) {
+          onAircraftWarning('FIGHTER JET INCOMING!', cfg.warningDuration);
+        }
       }
     }
   }
@@ -1457,6 +1816,10 @@ export function createEnemyManager({
       removeEnemyMesh(enemy);
     }
     enemies.clear();
+    for (const b of fallingBombs) {
+      enemyGroup.remove(b.mesh);
+    }
+    fallingBombs.length = 0;
   }
 
   function reset() {
@@ -1470,7 +1833,7 @@ export function createEnemyManager({
       boats: countByKind('boat') + countByKind('landing_craft') + countByKind('patrol_warship'),
       soldiers: countByKind('soldier') + countByKind('heavy_gunner'),
       vehicles: countByKind('jeep') + countByKind('tank'),
-      aircraft: countByKind('helicopter'),
+      aircraft: countByKind('helicopter') + countByKind('dogfighter') + countByKind('fighter_jet'),
     };
   }
 
