@@ -25,7 +25,7 @@ public/assets/     models, textures, sounds, LUT
 - **Visual mood:** Golden-hour sunset (warm low sunlight, glowing sky gradient, horizon haze; volumetric clouds in Step 15 and god rays/camera effects in Step 16).
 - **Camera & framing:** Elevated concrete/sandbag bunker looking straight out to sea (`-Z`).
 - **Aiming:** Free cursor aiming (pointer stays visible for shooting, shop, and air strike targeting). Raise the gun's upward aim limit (`maxPitch`) in the aircraft step (Step 9) so planes can be hit.
-- **Economy & shopping:** Kill rewards are added immediately during waves. Unspent money carries over between waves. A 30-second shop break follows each wave, with a button to start the next wave early.
+- **Economy & shopping:** Kill rewards are added immediately during waves. Unspent money carries over between waves. A 60-second shop break follows each wave, with a button to start the next wave early.
 - **Troops:** Hired troops persist across waves until killed and automatically fill preset sandbag/flank slots.
 - **Base health & friendly fire:** One shared base health pool across the bunker line. Friendly fire is off (air strikes damage enemies only).
 - **Rendering rules:** Use `THREE.PCFShadowMap` (not `PCFSoftShadowMap`) and `THREE.Timer` (not `THREE.Clock`, calling `timer.update()` each frame).
@@ -88,7 +88,7 @@ Each gun has upgrades with 3 levels:
 - Each wave has a **threat budget**: `100 + 60 × wave`. The game spends it on enemy types that are already unlocked.
 - Enemy health grows by `8%` per wave.
 - Every 5th wave is a **boss wave** (waves `5`, `10`, `15`, and `20`) with a boss warning and a large boss health bar.
-- A `30` second shop break follows each wave, with a button to start early.
+- A `60` second shop break follows each wave, with a button to start early.
 - Surviving a wave pays a bonus of `$100 + $25 × wave`.
 
 ## Graphics Quality Tiers (Step 12 onward)

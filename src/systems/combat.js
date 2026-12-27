@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { AIM_CONFIG, EFFECTS_CONFIG, WEAPONS } from '../data/weapons.js';
+import { SCENE_CONFIG } from '../data/scene.js';
+import { AIM_CONFIG, EFFECTS_CONFIG, UPGRADE_CONFIG, WEAPONS } from '../data/weapons.js';
 
 const LOCAL_FORWARD = new THREE.Vector3(0, 0, -1);
 const LOCAL_MUZZLE_OFFSET = new THREE.Vector3(0, 0.095, -1.97);
@@ -13,25 +14,31 @@ export function createCombatSystem({
   ocean,
   enemies,
   projectiles,
+  loadout,
   onHit,
 }) {
-  const weapon = WEAPONS.light_mg;
+  const baseFov = SCENE_CONFIG.camera.fov;
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2(0, 0);
 
   const rockSet = new Set(beach.rocks.children);
   const staticTargets = [beach.terrain, ocean.mesh, ...beach.rocks.children];
 
+  function getWeapon() {
+    return loadout ? loadout.getActiveWeapon() : WEAPONS.light_mg;
+  }
+
   // Weapon & control state
   let enabled = true;
   let enableGuardTimer = 0;
-  let ammo = weapon.ammoCapacity;
+  let ammo = getWeapon().ammoCapacity;
   let heat = 0;
   let overheated = false;
   let reloading = false;
   let reloadTimer = 0;
   let fireCooldown = 0;
   let firing = false;
+  let zooming = false;
   let recoilOffset = 0;
   let crosshairRecoil = 0;
   let clamped = false;
@@ -48,7 +55,7 @@ export function createCombatSystem({
   const screenPos = new THREE.Vector3();
   const rightAxis = new THREE.Vector3();
   const upAxis = new THREE.Vector3();
-  const glowColor = new THREE.Color(weapon.barrelGlowColor);
+  const glowColor = new THREE.Color(getWeapon().barrelGlowColor);
 
   let targetYaw = 0;
   let targetPitch = 0;
@@ -79,9 +86,25 @@ export function createCombatSystem({
   }
 
   function startReload() {
+    const weapon = getWeapon();
     if (!enabled || reloading || ammo >= weapon.ammoCapacity) return;
     reloading = true;
     reloadTimer = weapon.reloadTime;
+  }
+
+  function syncWeapon({ refillAmmo = true } = {}) {
+    const weapon = getWeapon();
+    glowColor.setHex(weapon.barrelGlowColor);
+    reloading = false;
+    reloadTimer = 0;
+    overheated = false;
+    fireCooldown = 0;
+    if (refillAmmo) {
+      ammo = weapon.ammoCapacity;
+    } else {
+      ammo = Math.min(ammo, weapon.ammoCapacity);
+    }
+    if (loadout) loadout.applyToTurret();
   }
 
   function onPointerMove(event) {
@@ -89,18 +112,27 @@ export function createCombatSystem({
   }
 
   function onPointerDown(event) {
+    if (event.button === 2) {
+      if (enabled) zooming = true;
+      return;
+    }
     if (!enabled || enableGuardTimer > 0 || event.button !== 0) return;
     updatePointer(event);
     firing = true;
   }
 
   function onPointerUp(event) {
+    if (event.button === 2) {
+      zooming = false;
+      return;
+    }
     if (event.button !== 0) return;
     firing = false;
   }
 
   function onBlur() {
     firing = false;
+    zooming = false;
   }
 
   function onKeyDown(event) {
@@ -118,9 +150,19 @@ export function createCombatSystem({
   window.addEventListener('pointerup', onPointerUp);
   window.addEventListener('blur', onBlur);
   window.addEventListener('keydown', onKeyDown);
-  domElement.addEventListener('contextmenu', onContextMenu);
+  // Prevent browser menu anywhere in the game window (including right-click zoom)
+  window.addEventListener('contextmenu', onContextMenu);
 
-  function updateAim(dt) {
+  function updateZoom(dt, weapon) {
+    const desiredFov = enabled && zooming && weapon.scopeLevel > 0 ? weapon.zoomFov : baseFov;
+    if (Math.abs(camera.fov - desiredFov) > 0.05) {
+      const blend = 1 - Math.exp(-UPGRADE_CONFIG.scope.zoomSpeed * dt);
+      camera.fov += (desiredFov - camera.fov) * blend;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function updateAim(dt, weapon) {
     const hitTargets = getHitTargets();
 
     raycaster.setFromCamera(pointerNDC, camera);
@@ -173,7 +215,7 @@ export function createCombatSystem({
     crosshairY = (-screenPos.y * 0.5 + 0.5) * window.innerHeight;
   }
 
-  function fireShot() {
+  function fireShot(weapon) {
     turret.muzzleAnchor.getWorldPosition(muzzleWorldPos);
 
     const spread = weapon.baseSpread + heat * weapon.heatSpreadBonus;
@@ -215,7 +257,6 @@ export function createCombatSystem({
       endPoint = muzzleWorldPos.clone().addScaledVector(shotDir, weapon.maxRange);
     }
 
-    // Apply enemy damage immediately on hit; tracer stops at the exact touched point
     if (hitEnemyId !== null && enemies) {
       enemies.damageEnemy(hitEnemyId, weapon.damage, endPoint);
     }
@@ -253,7 +294,7 @@ export function createCombatSystem({
     }
   }
 
-  function updateBarrelVisuals(dt) {
+  function updateBarrelVisuals(dt, weapon) {
     recoilOffset = Math.max(0, recoilOffset - recoilOffset * Math.min(1, weapon.recoilRecovery * dt));
     turret.recoilGroup.position.z = recoilOffset;
 
@@ -270,16 +311,21 @@ export function createCombatSystem({
   }
 
   function update(dt) {
+    const weapon = getWeapon();
+    glowColor.setHex(weapon.barrelGlowColor);
+
     if (enableGuardTimer > 0) {
       enableGuardTimer = Math.max(0, enableGuardTimer - dt);
     }
 
+    updateZoom(dt, weapon);
+
     if (!enabled) {
-      updateBarrelVisuals(dt);
+      updateBarrelVisuals(dt, weapon);
       return;
     }
 
-    updateAim(dt);
+    updateAim(dt, weapon);
 
     if (reloading) {
       reloadTimer -= dt;
@@ -298,14 +344,13 @@ export function createCombatSystem({
     if (canFire) {
       const interval = 1 / weapon.shotsPerSecond;
       if (fireCooldown <= 0) {
-        fireShot();
+        fireShot(weapon);
         fireCooldown = Math.max(-interval, fireCooldown) + interval;
       }
     } else if (fireCooldown < 0) {
       fireCooldown = 0;
     }
 
-    // Cooling pauses while actively firing so sustained fire overheats near the end of the mag
     if (!canFire) {
       const coolRate = overheated ? weapon.overheatCoolRate : weapon.coolRate;
       heat = Math.max(0, heat - coolRate * dt);
@@ -314,7 +359,7 @@ export function createCombatSystem({
       }
     }
 
-    updateBarrelVisuals(dt);
+    updateBarrelVisuals(dt, weapon);
   }
 
   function setEnabled(value) {
@@ -322,13 +367,14 @@ export function createCombatSystem({
     if (next === enabled) return;
     enabled = next;
     firing = false;
-    // Prevent accidental click-through when resuming from break/UI buttons
+    zooming = false;
     if (enabled) {
       enableGuardTimer = 0.2;
     }
   }
 
   function reset() {
+    const weapon = getWeapon();
     enabled = true;
     enableGuardTimer = 0.12;
     ammo = weapon.ammoCapacity;
@@ -338,6 +384,7 @@ export function createCombatSystem({
     reloadTimer = 0;
     fireCooldown = 0;
     firing = false;
+    zooming = false;
     recoilOffset = 0;
     crosshairRecoil = 0;
     clamped = false;
@@ -347,12 +394,15 @@ export function createCombatSystem({
     turret.yawPivot.rotation.y = 0;
     turret.pitchPivot.rotation.x = 0;
     turret.recoilGroup.position.z = 0;
+    camera.fov = baseFov;
+    camera.updateProjectionMatrix();
     for (const part of turret.heatedParts) {
       part.material.emissiveIntensity = 0;
     }
   }
 
   function getState() {
+    const weapon = getWeapon();
     const chCfg = EFFECTS_CONFIG.crosshair;
     const spreadPx =
       chCfg.baseGapPx + heat * chCfg.heatGapPx + crosshairRecoil * chCfg.recoilGapPx;
@@ -368,6 +418,7 @@ export function createCombatSystem({
       reloadProgress: reloading ? 1 - reloadTimer / weapon.reloadTime : 0,
       clamped,
       targetOnEnemy,
+      zoomed: zooming && weapon.scopeLevel > 0,
       firing: firing && !overheated && !reloading,
       crosshairX,
       crosshairY,
@@ -381,8 +432,8 @@ export function createCombatSystem({
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('blur', onBlur);
     window.removeEventListener('keydown', onKeyDown);
-    domElement.removeEventListener('contextmenu', onContextMenu);
+    window.removeEventListener('contextmenu', onContextMenu);
   }
 
-  return { update, getState, startReload, setEnabled, reset, dispose };
+  return { update, getState, startReload, syncWeapon, setEnabled, reset, dispose };
 }

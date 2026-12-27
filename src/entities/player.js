@@ -239,5 +239,16 @@ export function createPlayerTurret() {
     recoilGroup,
     muzzleAnchor,
     heatedParts: [barrel, shroud, muzzle],
+    skinTargets: {
+      darkSteel: [darkSteelMat, barrelMat],
+      gunmetal: [gunmetalMat, shroudMat, muzzleMat],
+      oliveDrab: [oliveMat],
+      shield: [shieldMat],
+    },
+    scaleTargets: {
+      barrel,
+      shroud,
+      muzzle,
+    },
   };
 }

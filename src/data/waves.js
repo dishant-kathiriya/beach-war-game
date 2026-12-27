@@ -6,7 +6,7 @@ export const WAVE_CONFIG = {
   hpGrowthRate: 0.08,
   bonusBase: 100,
   bonusPerWave: 25,
-  breakDuration: 30,
+  breakDuration: 60,
   bossInterval: 5,
   spawnIntervalBase: 1.45,
   spawnIntervalMin: 0.55,

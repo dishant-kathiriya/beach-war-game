@@ -218,7 +218,8 @@ export function createHud({ onRestart, onStartEarly } = {}) {
 
     gameOverEl.hidden = !isGameOver;
     victoryEl.hidden = !isVictory;
-    breakCard.hidden = !isBreak;
+    // Shop overlay handles the wave break UI in Step 6A
+    breakCard.hidden = true;
     crosshair.style.display = isGameOver || isVictory || isBreak ? 'none' : 'block';
 
     if (economyState) {

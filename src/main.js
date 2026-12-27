@@ -2,6 +2,8 @@ import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
 import { BASE_CONFIG } from './data/enemies.js';
+import { BASE_PURCHASES, DEV_TEST_MONEY } from './data/shop.js';
+import { SKINS, WEAPONS } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
 import { createBeach } from './world/beach.js';
@@ -11,8 +13,10 @@ import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
 import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
+import { createLoadoutSystem } from './systems/loadout.js';
 import { createWaveSystem } from './systems/waves.js';
 import { createHud } from './ui/hud.js';
+import { createShopUI } from './ui/shop.js';
 
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
@@ -75,6 +79,7 @@ function init() {
   }
 
   const economy = createEconomySystem();
+  const loadout = createLoadoutSystem({ turret });
 
   const enemies = createEnemyManager({
     scene,
@@ -96,6 +101,7 @@ function init() {
     ocean,
     enemies,
     projectiles,
+    loadout,
   });
 
   const waves = createWaveSystem({
@@ -103,29 +109,106 @@ function init() {
     economy,
   });
 
+  function startNextWave() {
+    if (waves.startNextWaveEarly()) {
+      document.body.classList.remove('is-break');
+      combat.setEnabled(true);
+    }
+  }
+
+  function buyWeapon(weaponId) {
+    const weapon = WEAPONS[weaponId];
+    if (!weapon || loadout.ownsWeapon(weaponId)) return false;
+    if (!economy.spend(weapon.price)) return false;
+    loadout.unlockWeapon(weaponId);
+    combat.syncWeapon({ refillAmmo: true });
+    return true;
+  }
+
+  function equipWeapon(weaponId) {
+    if (!loadout.equipWeapon(weaponId)) return false;
+    combat.syncWeapon({ refillAmmo: true });
+    return true;
+  }
+
+  function buyUpgrade(weaponId, upgradeKey) {
+    if (!loadout.ownsWeapon(weaponId)) return false;
+    const cost = loadout.getUpgradeCost(weaponId, upgradeKey);
+    if (cost === null || !economy.spend(cost)) return false;
+    loadout.applyUpgrade(weaponId, upgradeKey);
+    combat.syncWeapon({ refillAmmo: upgradeKey === 'ammo' });
+    return true;
+  }
+
+  function buySkin(skinId) {
+    const skin = SKINS[skinId];
+    if (!skin || loadout.ownsSkin(skinId)) return false;
+    if (!economy.spend(skin.price)) return false;
+    loadout.unlockSkin(skinId);
+    return true;
+  }
+
+  function equipSkin(skinId) {
+    return loadout.equipSkin(skinId);
+  }
+
+  function buyRepair() {
+    const cfg = BASE_PURCHASES.repair;
+    if (baseState.health >= baseState.maxHealth) return false;
+    if (!economy.spend(cfg.price)) return false;
+    baseState.health = Math.min(baseState.maxHealth, baseState.health + cfg.healAmount);
+    return true;
+  }
+
+  function buyArmour() {
+    const cfg = BASE_PURCHASES.armour;
+    if (!economy.spend(cfg.price)) return false;
+    baseState.maxHealth += cfg.maxHealthBonus;
+    baseState.health += cfg.maxHealthBonus;
+    return true;
+  }
+
+  const shop = createShopUI({
+    onStartEarly: startNextWave,
+    onBuyWeapon: buyWeapon,
+    onEquipWeapon: equipWeapon,
+    onBuyUpgrade: buyUpgrade,
+    onBuySkin: buySkin,
+    onEquipSkin: equipSkin,
+    onBuyRepair: buyRepair,
+    onBuyArmour: buyArmour,
+  });
+
   function restartGame() {
+    baseState.maxHealth = BASE_CONFIG.maxHealth;
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
     baseState.gameOver = false;
     document.body.classList.remove('is-gameover', 'is-break', 'is-victory');
 
     economy.reset();
+    loadout.reset();
     enemies.reset();
     projectiles.reset();
     combat.reset();
     waves.reset();
+    shop.reset();
     hud.clearPopups();
   }
 
   const hud = createHud({
     onRestart: restartGame,
-    onStartEarly: () => {
-      if (waves.startNextWaveEarly()) {
-        document.body.classList.remove('is-break');
-        combat.setEnabled(true);
-      }
-    },
+    onStartEarly: startNextWave,
   });
+
+  // Dev-only test money key (stripped completely from production builds)
+  if (import.meta.env.DEV) {
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'KeyM' && !event.repeat) {
+        economy.awardBonus(DEV_TEST_MONEY);
+      }
+    });
+  }
 
   const timer = new THREE.Timer();
   timer.connect(document);
@@ -157,10 +240,11 @@ function init() {
     }
 
     const waveState = waves.getState();
+    const isBreak = !baseState.gameOver && !waveState.victory && waveState.phase === 'break';
     const canCombatRun = !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting';
     combat.setEnabled(canCombatRun);
 
-    document.body.classList.toggle('is-break', !baseState.gameOver && !waveState.victory && waveState.phase === 'break');
+    document.body.classList.toggle('is-break', isBreak);
     document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
 
     combat.update(dt);
@@ -168,6 +252,13 @@ function init() {
     economy.update(dt);
     hud.updatePopups(dt, camera);
     hud.update(combat.getState(), baseState, economy.getState(), waveState);
+    shop.update({
+      waveState,
+      economyState: economy.getState(),
+      baseState,
+      loadout,
+      visible: isBreak,
+    });
 
     renderer.render(scene, camera);
   }
