@@ -11,6 +11,7 @@ import { createBeach } from './world/beach.js';
 import { createLights } from './world/lights.js';
 import { createPBRMaterialLibrary } from './render/textures.js';
 import { createEnvironmentLighting } from './render/environment.js';
+import { createTerrainAndFoliage } from './render/instancing.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
@@ -66,8 +67,10 @@ function init() {
 
   const environment = createEnvironmentLighting(renderer, scene, initialPreset);
   const textureLib = createPBRMaterialLibrary(renderer, initialPreset);
+  const terrainFoliage = createTerrainAndFoliage({ scene, beach });
   beach.applyPBR(textureLib);
   turret.applyPBR(textureLib);
+  terrainFoliage.applyQuality(currentQualityId, textureLib);
   lights.applyQuality(initialPreset);
 
   function setQuality(qualityId) {
@@ -81,6 +84,7 @@ function init() {
     textureLib.applyQuality(preset);
     beach.applyPBR(textureLib);
     turret.applyPBR(textureLib);
+    terrainFoliage.applyQuality(qualityId, textureLib);
   }
 
   const projectiles = createProjectiles(scene, turret.muzzleAnchor);
