@@ -170,6 +170,12 @@ export function createAirStrikeSystem({
     return enterTargeting();
   }
 
+  function getSurfaceHeight(x, z, fallbackY = 0) {
+    const groundY = beach && beach.getGroundHeight ? beach.getGroundHeight(x, z) : fallbackY;
+    const waterY = ocean && ocean.getWaterHeight ? ocean.getWaterHeight(x, z) : 0;
+    return Math.max(groundY, waterY);
+  }
+
   function updateMarkerFromPointer() {
     if (!targeting) return;
     raycaster.setFromCamera(pointerNDC, camera);
@@ -177,9 +183,10 @@ export function createAirStrikeSystem({
     if (hits.length > 0) {
       targetPoint.copy(hits[0].point);
     }
+    const surfaceY = getSurfaceHeight(targetPoint.x, targetPoint.z, targetPoint.y);
     marker.group.position.set(
       targetPoint.x,
-      Math.max(0.05, targetPoint.y) + cfg.markerYOffset,
+      surfaceY + cfg.markerYOffset,
       targetPoint.z,
     );
   }
@@ -323,10 +330,7 @@ export function createAirStrikeSystem({
           const bMesh = new THREE.Mesh(bombGeo, bombMat);
           bMesh.position.set(drop.x, pl.y - 0.6, pl.z);
           fxGroup.add(bMesh);
-          const fallGroundY = Math.max(
-            0,
-            beach.getGroundHeight ? beach.getGroundHeight(drop.x, pl.z) : pl.targetY,
-          );
+          const fallGroundY = getSurfaceHeight(drop.x, pl.z, pl.targetY);
           bombs.push({
             mesh: bMesh,
             fallSpeed: cfg.bombFallSpeed,

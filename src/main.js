@@ -60,7 +60,7 @@ function init() {
   scene.add(beach.group);
 
   const ocean = createOcean();
-  scene.add(ocean.mesh);
+  scene.add(ocean.group);
 
   const turret = createPlayerTurret();
   scene.add(turret.root);
@@ -71,6 +71,7 @@ function init() {
   beach.applyPBR(textureLib);
   turret.applyPBR(textureLib);
   terrainFoliage.applyQuality(currentQualityId, textureLib);
+  ocean.applyQuality(currentQualityId);
   lights.applyQuality(initialPreset);
 
   function setQuality(qualityId) {
@@ -85,9 +86,10 @@ function init() {
     beach.applyPBR(textureLib);
     turret.applyPBR(textureLib);
     terrainFoliage.applyQuality(qualityId, textureLib);
+    ocean.applyQuality(qualityId);
   }
 
-  const projectiles = createProjectiles(scene, turret.muzzleAnchor);
+  const projectiles = createProjectiles(scene, turret.muzzleAnchor, ocean);
 
   const baseState = {
     health: BASE_CONFIG.maxHealth,
@@ -127,6 +129,7 @@ function init() {
   const enemies = createEnemyManager({
     scene,
     beach,
+    ocean,
     projectiles,
     onBaseDamage,
     onAircraftWarning,
@@ -339,6 +342,7 @@ function init() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    ocean.onResize();
   }
   window.addEventListener('resize', onResize);
 

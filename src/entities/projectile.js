@@ -55,7 +55,8 @@ function createMuzzleFlash(muzzleAnchor) {
   return { group, light };
 }
 
-export function createProjectiles(scene, muzzleAnchor) {
+export function createProjectiles(scene, muzzleAnchor, oceanRef = null) {
+  let ocean = oceanRef;
   const fxGroup = new THREE.Group();
   fxGroup.name = 'ProjectilesAndFX';
   scene.add(fxGroup);
@@ -103,14 +104,18 @@ export function createProjectiles(scene, muzzleAnchor) {
 
     const cfg = EFFECTS_CONFIG[hitType] || EFFECTS_CONFIG.sand;
     const baseNormal = normal ? normal.clone().normalize() : UP.clone();
+    const surfacePoint = point.clone();
+    if (hitType === 'water' && ocean && ocean.getWaterHeight) {
+      surfacePoint.y = ocean.getWaterHeight(surfacePoint.x, surfacePoint.z);
+    }
 
     for (let i = 0; i < cfg.count; i++) {
       const color = cfg.colors[Math.floor(Math.random() * cfg.colors.length)];
       const size = randomRange(cfg.minSize, cfg.maxSize);
       const mesh = new THREE.Mesh(particleGeo, getBasicMaterial(color, 0.92, false));
-      mesh.position.copy(point);
+      mesh.position.copy(surfacePoint);
       if (hitType === 'water') {
-        mesh.position.y = Math.max(mesh.position.y, EFFECTS_CONFIG.water.rippleY);
+        mesh.position.y += 0.04;
       }
       mesh.scale.setScalar(size);
       mesh.rotation.set(
@@ -149,7 +154,7 @@ export function createProjectiles(scene, muzzleAnchor) {
         depthWrite: false,
       });
       const ring = new THREE.Mesh(rippleGeo, mat);
-      ring.position.set(point.x, EFFECTS_CONFIG.water.rippleY, point.z);
+      ring.position.set(surfacePoint.x, surfacePoint.y + EFFECTS_CONFIG.water.rippleY, surfacePoint.z);
       fxGroup.add(ring);
       ripples.push({
         mesh: ring,
@@ -233,15 +238,18 @@ export function createProjectiles(scene, muzzleAnchor) {
     });
   }
 
-  function spawnWake(x, z) {
+  function spawnWake(x, z, y) {
     const mat = new THREE.MeshBasicMaterial({
       color: EFFECTS_CONFIG.water.rippleColor,
       transparent: true,
       opacity: 0.42,
       depthWrite: false,
     });
+    const wakeY = y !== undefined
+      ? y + 0.08
+      : (ocean && ocean.getWaterHeight ? ocean.getWaterHeight(x, z) + 0.08 : 0.08);
     const puff = new THREE.Mesh(puffGeo, mat);
-    puff.position.set(x, 0.08, z);
+    puff.position.set(x, wakeY, z);
     puff.scale.set(0.65, 0.14, 0.65);
     fxGroup.add(puff);
     puffs.push({
@@ -341,5 +349,9 @@ export function createProjectiles(scene, muzzleAnchor) {
     puffs.length = 0;
   }
 
-  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, update, reset };
+  function setOcean(nextOcean) {
+    ocean = nextOcean;
+  }
+
+  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, setOcean, update, reset };
 }

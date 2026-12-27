@@ -1092,12 +1092,19 @@ function createBattleshipModel(cfg, enemyId) {
 export function createEnemyManager({
   scene,
   beach,
+  ocean,
   projectiles,
   onBaseDamage,
   onAircraftWarning,
   onTroopShot,
   onEnemyKilled,
 }) {
+  function sampleWaterY(x, z, elapsed, fallbackAmp = 0.12, fallbackSpeed = 2.0, phase = 0) {
+    if (ocean && ocean.getWaterHeight) {
+      return ocean.getWaterHeight(x, z, elapsed);
+    }
+    return Math.sin(elapsed * fallbackSpeed + phase) * fallbackAmp;
+  }
   const enemyGroup = new THREE.Group();
   enemyGroup.name = 'Enemies';
   scene.add(enemyGroup);
@@ -1753,7 +1760,7 @@ export function createEnemyManager({
     }
   }
 
-  function updateFootUnit(enemy, dt) {
+  function updateFootUnit(enemy, dt, elapsed) {
     const root = enemy.model.root;
     const cfg = enemy.cfg;
 
@@ -1798,11 +1805,12 @@ export function createEnemyManager({
         : Math.max(0, rawGroundY);
       root.position.y = groundY;
 
-      if (groundY < 0.04) {
+      const waterY = sampleWaterY(root.position.x, root.position.z, elapsed);
+      if (groundY < waterY + 0.04) {
         enemy.wadeWakeTimer -= dt;
         if (enemy.wadeWakeTimer <= 0) {
           enemy.wadeWakeTimer = cfg.wadeWakeInterval;
-          projectiles.spawnWake(root.position.x, root.position.z);
+          projectiles.spawnWake(root.position.x, root.position.z, waterY);
         }
       }
     } else if (enemy.state === 'shooting') {
@@ -1834,7 +1842,14 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = Math.sin(elapsed * cfg.bobSpeed + enemy.bobPhase) * cfg.bobAmp;
+    root.position.y = sampleWaterY(
+      root.position.x,
+      root.position.z,
+      elapsed,
+      cfg.bobAmp,
+      cfg.bobSpeed,
+      enemy.bobPhase,
+    );
 
     if (enemy.model.rampPivot) {
       const desiredAngle = enemy.state === 'dropping' ? Math.PI * 0.48 : 0;
@@ -2034,7 +2049,14 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = Math.sin(elapsed * cfg.bobSpeed + enemy.bobPhase) * cfg.bobAmp;
+    root.position.y = sampleWaterY(
+      root.position.x,
+      root.position.z,
+      elapsed,
+      cfg.bobAmp,
+      cfg.bobSpeed,
+      enemy.bobPhase,
+    );
 
     if (enemy.state === 'approaching') {
       root.position.z += cfg.approachSpeed * dt;
@@ -2061,7 +2083,7 @@ export function createEnemyManager({
       enemy.wakeTimer = cfg.wakeInterval;
       const sternX = root.position.x - Math.sin(root.rotation.y) * 7.0;
       const sternZ = root.position.z - Math.cos(root.rotation.y) * 7.0;
-      projectiles.spawnWake(sternX, sternZ);
+      projectiles.spawnWake(sternX, sternZ, sampleWaterY(sternX, sternZ, elapsed));
     }
 
     // Track bunker with both rotating deck gun turrets
@@ -2132,7 +2154,7 @@ export function createEnemyManager({
       }
 
       if (enemy.kind === 'soldier' || enemy.kind === 'heavy_gunner') {
-        updateFootUnit(enemy, dt);
+        updateFootUnit(enemy, dt, elapsed);
       } else if (enemy.kind === 'boat' || enemy.kind === 'landing_craft') {
         updateVessel(enemy, dt, elapsed);
       } else if (enemy.kind === 'jeep' || enemy.kind === 'tank' || enemy.kind === 'siege_tank') {
@@ -2326,7 +2348,7 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = Math.sin(elapsed * cfg.bobSpeed) * cfg.bobAmp;
+    root.position.y = sampleWaterY(root.position.x, root.position.z, elapsed, cfg.bobAmp, cfg.bobSpeed, 0);
 
     if (enemy.state === 'approaching') {
       root.position.z += cfg.approachSpeed * dt;
@@ -2353,7 +2375,7 @@ export function createEnemyManager({
       enemy.wakeTimer = cfg.wakeInterval;
       const sternX = root.position.x - Math.sin(root.rotation.y) * 12.2;
       const sternZ = root.position.z - Math.cos(root.rotation.y) * 12.2;
-      projectiles.spawnWake(sternX, sternZ);
+      projectiles.spawnWake(sternX, sternZ, sampleWaterY(sternX, sternZ, elapsed));
     }
 
     const [bx, by, bz] = BASE_CONFIG.hitTargetPos;

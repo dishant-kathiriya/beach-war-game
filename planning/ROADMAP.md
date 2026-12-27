@@ -12,7 +12,7 @@
 - [x] Step 10: Boss waves (step-10.md)
 - [x] Step 11: Air strike (step-11.md)
 - [x] Step 12: Materials and environment (step-12.md)
-- [ ] Step 13: Terrain and foliage (step-13.md)
+- [x] Step 13: Terrain and foliage (step-13.md)
 - [ ] Step 14: Ocean (step-14.md)
 - [ ] Step 15: Particles and sky (step-15.md)
 - [ ] Step 16: Camera effects (step-16.md)
