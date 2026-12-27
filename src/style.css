@@ -26,6 +26,10 @@ body.is-victory canvas {
   cursor: default;
 }
 
+body.is-airstrike-targeting canvas {
+  cursor: crosshair;
+}
+
 .hud-overlay {
   position: fixed;
   inset: 0;
@@ -719,6 +723,102 @@ body.is-victory canvas {
   color: var(--color);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
   white-space: nowrap;
+}
+
+.airstrike-btn {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 176px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 198, 92, 0.45);
+  background: rgba(18, 22, 30, 0.78);
+  backdrop-filter: blur(6px);
+  color: #fff2d6;
+  cursor: pointer;
+  pointer-events: auto;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.airstrike-btn[hidden] {
+  display: none;
+}
+
+.airstrike-btn:hover:not(:disabled) {
+  border-color: rgba(255, 222, 130, 0.92);
+  transform: translateY(-1px);
+}
+
+.airstrike-btn.is-targeting {
+  background: rgba(130, 32, 24, 0.88);
+  border-color: rgba(255, 118, 80, 0.95);
+  animation: pulseBadge 0.55s ease-in-out infinite alternate;
+}
+
+.airstrike-btn.is-cooldown {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.airstrike-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.airstrike-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0%;
+  background: linear-gradient(90deg, #ff6b4a, #ffd166);
+  pointer-events: none;
+}
+
+.airstrike-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.airstrike-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  position: relative;
+  z-index: 1;
+}
+
+.airstrike-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffe2ad;
+}
+
+.airstrike-key {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  background: rgba(255, 210, 122, 0.2);
+  border: 1px solid rgba(255, 210, 122, 0.45);
+}
+
+.airstrike-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(247, 241, 227, 0.8);
+  font-variant-numeric: tabular-nums;
 }
 
 .weapon-panel {

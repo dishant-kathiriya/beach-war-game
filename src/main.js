@@ -16,6 +16,7 @@ import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
 import { createLoadoutSystem } from './systems/loadout.js';
 import { createWaveSystem } from './systems/waves.js';
+import { createAirStrikeSystem } from './systems/airstrike.js';
 import { createHud } from './ui/hud.js';
 import { createShopUI } from './ui/shop.js';
 
@@ -127,6 +128,17 @@ function init() {
     loadout,
   });
 
+  const airstrike = createAirStrikeSystem({
+    scene,
+    camera,
+    domElement: renderer.domElement,
+    beach,
+    ocean,
+    enemies,
+    economy,
+    projectiles,
+  });
+
   const waves = createWaveSystem({
     enemies,
     economy,
@@ -233,15 +245,32 @@ function init() {
     troops.reset();
     enemies.reset();
     projectiles.reset();
+    airstrike.reset();
     combat.reset();
     waves.reset();
     shop.reset();
     hud.clearPopups();
   }
 
+  function toggleAirStrikeTargeting() {
+    const waveState = waves.getState();
+    if (baseState.gameOver || waveState.victory || waveState.phase !== 'fighting') return;
+    airstrike.toggleTargeting();
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat) return;
+    if (event.code === 'KeyQ') {
+      toggleAirStrikeTargeting();
+    } else if (event.code === 'Escape') {
+      airstrike.cancelTargeting();
+    }
+  });
+
   const hud = createHud({
     onRestart: restartGame,
     onStartEarly: startNextWave,
+    onAirStrikeClick: toggleAirStrikeTargeting,
   });
 
   // Dev-only test keys (stripped completely from production builds)
@@ -297,13 +326,26 @@ function init() {
 
     const waveState = waves.getState();
     const isBreak = !baseState.gameOver && !waveState.victory && waveState.phase === 'break';
-    const canCombatRun = !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting';
+    if (baseState.gameOver || waveState.victory || isBreak) {
+      airstrike.cancelTargeting();
+    }
+    const airStrikeState = airstrike.getState();
+    const canCombatRun =
+      !baseState.gameOver &&
+      !waveState.victory &&
+      waveState.phase === 'fighting' &&
+      !airStrikeState.targeting;
     combat.setEnabled(canCombatRun);
 
-    troops.update(dt, elapsed, { active: canCombatRun, camera });
+    troops.update(dt, elapsed, {
+      active: !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting',
+      camera,
+    });
+    airstrike.update(dt, elapsed);
 
     document.body.classList.toggle('is-break', isBreak);
     document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
+    document.body.classList.toggle('is-airstrike-targeting', airStrikeState.targeting);
 
     combat.update(dt);
     projectiles.update(dt);
@@ -316,6 +358,7 @@ function init() {
       waveState,
       warningState,
       enemies.getBossState(),
+      airStrikeState,
     );
     shop.update({
       waveState,

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ECONOMY_CONFIG } from '../data/economy.js';
 
-export function createHud({ onRestart, onStartEarly } = {}) {
+export function createHud({ onRestart, onStartEarly, onAirStrikeClick } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
 
@@ -59,6 +59,15 @@ export function createHud({ onRestart, onStartEarly } = {}) {
       <span class="ch-dot"></span>
       <div class="ch-status" id="hud-ch-status"></div>
     </div>
+
+    <button type="button" class="airstrike-btn" id="hud-airstrike-btn">
+      <div class="airstrike-progress" id="hud-airstrike-progress"></div>
+      <img src="/assets/icons/airstrike.svg" alt="" class="airstrike-icon" />
+      <div class="airstrike-meta">
+        <span class="airstrike-title">AIR STRIKE <span class="airstrike-key">Q</span></span>
+        <span class="airstrike-sub" id="hud-airstrike-sub">$900</span>
+      </div>
+    </button>
 
     <div class="weapon-panel" id="hud-weapon-panel">
       <div class="weapon-header">
@@ -149,6 +158,20 @@ export function createHud({ onRestart, onStartEarly } = {}) {
   const victoryEl = root.querySelector('#hud-victory');
   const restartBtn = root.querySelector('#hud-restart-btn');
   const victoryRestartBtn = root.querySelector('#hud-victory-restart-btn');
+  const airStrikeBtn = root.querySelector('#hud-airstrike-btn');
+  const airStrikeSub = root.querySelector('#hud-airstrike-sub');
+  const airStrikeProgress = root.querySelector('#hud-airstrike-progress');
+
+  if (onAirStrikeClick) {
+    airStrikeBtn.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+    });
+    airStrikeBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      onAirStrikeClick();
+    });
+  }
 
   if (onRestart) {
     restartBtn.addEventListener('click', onRestart);
@@ -245,7 +268,7 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     activePopups.length = 0;
   }
 
-  function update(state, baseState, economyState, waveState, warningState, bossState) {
+  function update(state, baseState, economyState, waveState, warningState, bossState, airStrikeState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     const isVictory = Boolean(waveState && waveState.victory);
     const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
@@ -359,6 +382,30 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     ammoValue.textContent = state.reloading ? 'RLD' : `${state.ammo}/${state.maxAmmo}`;
 
     reloadIcon.classList.toggle('is-spinning', state.reloading);
+
+    if (airStrikeState) {
+      const showBtn = !isGameOver && !isVictory && !isBreak;
+      airStrikeBtn.hidden = !showBtn;
+      if (showBtn) {
+        const onCd = airStrikeState.cooldownTimer > 0;
+        airStrikeBtn.classList.toggle('is-targeting', airStrikeState.targeting);
+        airStrikeBtn.classList.toggle('is-cooldown', onCd);
+        airStrikeBtn.disabled = onCd || (!airStrikeState.targeting && !airStrikeState.canAfford);
+
+        if (airStrikeState.targeting) {
+          airStrikeSub.textContent = 'LMB call · RMB cancel';
+          airStrikeProgress.style.width = '100%';
+        } else if (onCd) {
+          const secs = Math.ceil(airStrikeState.cooldownTimer);
+          const pct = Math.min(100, (airStrikeState.cooldownTimer / airStrikeState.cooldownDuration) * 100);
+          airStrikeSub.textContent = `Cooldown ${secs}s`;
+          airStrikeProgress.style.width = `${pct.toFixed(1)}%`;
+        } else {
+          airStrikeSub.textContent = `${ECONOMY_CONFIG.currencySymbol}${airStrikeState.price}`;
+          airStrikeProgress.style.width = '0%';
+        }
+      }
+    }
 
     if (isBreak) {
       weaponBadge.textContent = 'BREAK';
