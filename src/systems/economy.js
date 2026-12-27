@@ -1,0 +1,42 @@
+import { ECONOMY_CONFIG } from '../data/economy.js';
+
+export function createEconomySystem() {
+  let money = ECONOMY_CONFIG.startingMoney;
+  let kills = 0;
+  let pulseTimer = 0;
+  const paidEnemyIds = new Set();
+
+  function awardKill(enemyId, amount) {
+    if (enemyId === undefined || enemyId === null) return false;
+    if (amount <= 0 || paidEnemyIds.has(enemyId)) return false;
+
+    paidEnemyIds.add(enemyId);
+    money += amount;
+    kills += 1;
+    pulseTimer = ECONOMY_CONFIG.moneyPulseDuration;
+    return true;
+  }
+
+  function update(dt) {
+    if (pulseTimer > 0) {
+      pulseTimer = Math.max(0, pulseTimer - dt);
+    }
+  }
+
+  function reset() {
+    money = ECONOMY_CONFIG.startingMoney;
+    kills = 0;
+    pulseTimer = 0;
+    paidEnemyIds.clear();
+  }
+
+  function getState() {
+    return {
+      money,
+      kills,
+      pulsing: pulseTimer > 0,
+    };
+  }
+
+  return { awardKill, update, reset, getState };
+}

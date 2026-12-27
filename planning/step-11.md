@@ -1,13 +1,13 @@
-# Step 11: Sound and finish
+# Step 11: Air strike
 
 ## Goal
-Sound, pause, saved progress, performance fixes.
+Target marker, planes, explosions, 60 second cooldown, no friendly fire.
 
 ## Main files
-audio.js, save.js
+airstrike.js
 
 ## Done when
-- Progress returns after reload; restart resets everything.
+- Cannot call it twice during cooldown.
 - `npm.cmd run build` passes and the console has no errors.
 - Earlier steps still work.
 

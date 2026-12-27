@@ -10,6 +10,7 @@ import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
 import { createCombatSystem } from './systems/combat.js';
+import { createEconomySystem } from './systems/economy.js';
 import { createHud } from './ui/hud.js';
 
 function init() {
@@ -71,11 +72,18 @@ function init() {
     }
   }
 
+  const economy = createEconomySystem();
+
   const enemies = createEnemyManager({
     scene,
     beach,
     projectiles,
     onBaseDamage,
+    onEnemyKilled({ id, kind, reward, position }) {
+      if (economy.awardKill(id, reward)) {
+        hud.spawnMoneyPopup(position, reward, kind);
+      }
+    },
   });
 
   const combat = createCombatSystem({
@@ -94,9 +102,11 @@ function init() {
     baseState.gameOver = false;
     document.body.classList.remove('is-gameover');
 
+    economy.reset();
     enemies.reset();
     projectiles.reset();
     combat.reset();
+    hud.clearPopups();
   }
 
   const hud = createHud({ onRestart: restartGame });
@@ -130,7 +140,9 @@ function init() {
 
     combat.update(dt);
     projectiles.update(dt);
-    hud.update(combat.getState(), baseState);
+    economy.update(dt);
+    hud.updatePopups(dt, camera);
+    hud.update(combat.getState(), baseState, economy.getState());
 
     renderer.render(scene, camera);
   }

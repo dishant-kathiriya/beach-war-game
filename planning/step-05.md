@@ -1,7 +1,7 @@
 # Step 5: Waves
 
 ## Goal
-Threat budget, enemy unlocks, health growth, heavy wave every 5th, wave bonus, 30 second break with Start Early.
+Threat budget, enemy unlocks, health growth, boss wave every 5th (hook for Step 10), wave bonus, 30 second break with Start Early.
 
 ## Main files
 waves.js (data and system)

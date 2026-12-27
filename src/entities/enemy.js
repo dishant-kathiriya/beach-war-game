@@ -243,7 +243,7 @@ function createSpeedboatModel(cfg, enemyId) {
   return { root, hitbox, healthBar, flashMaterials };
 }
 
-export function createEnemyManager({ scene, beach, projectiles, onBaseDamage }) {
+export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, onEnemyKilled }) {
   const enemyGroup = new THREE.Group();
   enemyGroup.name = 'Enemies';
   scene.add(enemyGroup);
@@ -291,6 +291,7 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage }) 
       hp: cfg.health,
       maxHp: cfg.health,
       dead: false,
+      rewardPaid: false,
       state: 'walking',
       stateTimer: 0,
       walkPhase: Math.random() * Math.PI * 2,
@@ -333,6 +334,7 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage }) 
       hp: cfg.health,
       maxHp: cfg.health,
       dead: false,
+      rewardPaid: false,
       state: 'approaching',
       dropsRemaining: cfg.dropCount,
       dropTimer: 0.25,
@@ -381,6 +383,18 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage }) 
       enemy.state = enemy.kind === 'boat' ? 'sinking' : 'dying';
       enemy.stateTimer = 0;
       enemy.model.healthBar.group.visible = false;
+
+      if (!enemy.rewardPaid) {
+        enemy.rewardPaid = true;
+        if (onEnemyKilled) {
+          onEnemyKilled({
+            id: enemy.id,
+            kind: enemy.kind,
+            reward: enemy.cfg.reward,
+            position: enemy.model.root.position.clone(),
+          });
+        }
+      }
 
       const burstPos = hitPoint
         ? hitPoint.clone()

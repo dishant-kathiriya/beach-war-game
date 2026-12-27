@@ -1,8 +1,16 @@
+import * as THREE from 'three';
+import { ECONOMY_CONFIG } from '../data/economy.js';
+
 export function createHud({ onRestart } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
 
   root.innerHTML = `
+    <div class="money-panel" id="hud-money-panel">
+      <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
+      <span class="money-value" id="hud-money-value">$0</span>
+    </div>
+
     <div class="base-health-panel" id="hud-base-panel">
       <img src="/assets/icons/health.svg" alt="" class="hud-icon" />
       <span class="base-health-label">BASE</span>
@@ -11,6 +19,8 @@ export function createHud({ onRestart } = {}) {
       </div>
       <span class="base-health-value" id="hud-base-value">100/100</span>
     </div>
+
+    <div class="popup-layer" id="hud-popup-layer"></div>
 
     <div class="crosshair" id="hud-crosshair">
       <span class="ch-tick ch-top"></span>
@@ -28,7 +38,10 @@ export function createHud({ onRestart } = {}) {
       </div>
 
       <div class="meter-row">
-        <span class="meter-label">HEAT</span>
+        <span class="meter-label-group">
+          <img src="/assets/icons/heat.svg" alt="" class="meter-icon" />
+          <span class="meter-label">HEAT</span>
+        </span>
         <div class="meter-track">
           <div class="meter-fill heat-fill" id="hud-heat-fill"></div>
         </div>
@@ -36,14 +49,20 @@ export function createHud({ onRestart } = {}) {
       </div>
 
       <div class="meter-row">
-        <span class="meter-label">AMMO</span>
+        <span class="meter-label-group">
+          <img src="/assets/icons/ammo.svg" alt="" class="meter-icon" />
+          <span class="meter-label">AMMO</span>
+        </span>
         <div class="meter-track">
           <div class="meter-fill ammo-fill" id="hud-ammo-fill"></div>
         </div>
         <span class="meter-value" id="hud-ammo-value">50/50</span>
       </div>
 
-      <div class="weapon-hint" id="hud-weapon-hint">LMB fire · R reload</div>
+      <div class="weapon-hint" id="hud-weapon-hint">
+        <img src="/assets/icons/reload.svg" alt="" class="hint-icon" id="hud-reload-icon" />
+        <span id="hud-weapon-hint-text">LMB fire · R reload</span>
+      </div>
     </div>
 
     <div class="gameover-overlay" id="hud-gameover" hidden>
@@ -58,9 +77,12 @@ export function createHud({ onRestart } = {}) {
 
   document.body.appendChild(root);
 
+  const moneyPanel = root.querySelector('#hud-money-panel');
+  const moneyValue = root.querySelector('#hud-money-value');
   const basePanel = root.querySelector('#hud-base-panel');
   const baseFill = root.querySelector('#hud-base-fill');
   const baseValue = root.querySelector('#hud-base-value');
+  const popupLayer = root.querySelector('#hud-popup-layer');
   const crosshair = root.querySelector('#hud-crosshair');
   const chStatus = root.querySelector('#hud-ch-status');
   const weaponName = root.querySelector('#hud-weapon-name');
@@ -69,7 +91,8 @@ export function createHud({ onRestart } = {}) {
   const heatValue = root.querySelector('#hud-heat-value');
   const ammoFill = root.querySelector('#hud-ammo-fill');
   const ammoValue = root.querySelector('#hud-ammo-value');
-  const weaponHint = root.querySelector('#hud-weapon-hint');
+  const weaponHintText = root.querySelector('#hud-weapon-hint-text');
+  const reloadIcon = root.querySelector('#hud-reload-icon');
   const gameOverEl = root.querySelector('#hud-gameover');
   const restartBtn = root.querySelector('#hud-restart-btn');
 
@@ -77,10 +100,78 @@ export function createHud({ onRestart } = {}) {
     restartBtn.addEventListener('click', onRestart);
   }
 
-  function update(state, baseState) {
+  const activePopups = [];
+  const tempWorld = new THREE.Vector3();
+
+  function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
+    const pCfg = ECONOMY_CONFIG.popup;
+    const el = document.createElement('div');
+    el.className = kind === 'boat' ? 'money-popup is-boat' : 'money-popup';
+    el.textContent = `+${ECONOMY_CONFIG.currencySymbol}${amount}`;
+    popupLayer.appendChild(el);
+
+    const startPos = worldPosition.clone();
+    startPos.y += kind === 'boat' ? pCfg.boatOffsetY : pCfg.soldierOffsetY;
+
+    activePopups.push({
+      el,
+      worldPos: startPos,
+      age: 0,
+      duration: pCfg.duration,
+      riseDistance: pCfg.riseDistance,
+    });
+  }
+
+  function updatePopups(dt, camera) {
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+
+    for (let i = activePopups.length - 1; i >= 0; i--) {
+      const popup = activePopups[i];
+      popup.age += dt;
+      if (popup.age >= popup.duration) {
+        popup.el.remove();
+        activePopups.splice(i, 1);
+        continue;
+      }
+
+      const t = popup.age / popup.duration;
+      const easeOut = 1 - (1 - t) * (1 - t);
+      tempWorld.copy(popup.worldPos);
+      tempWorld.y += easeOut * popup.riseDistance;
+      tempWorld.project(camera);
+
+      if (tempWorld.z > 1) {
+        popup.el.style.opacity = '0';
+        continue;
+      }
+
+      const x = (tempWorld.x * 0.5 + 0.5) * width;
+      const y = (-tempWorld.y * 0.5 + 0.5) * height;
+      const opacity = t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4;
+      const scale = t < 0.16 ? 0.78 + (t / 0.16) * 0.34 : 1.12 - t * 0.16;
+
+      popup.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(2)})`;
+      popup.el.style.opacity = opacity.toFixed(2);
+    }
+  }
+
+  function clearPopups() {
+    for (const popup of activePopups) {
+      popup.el.remove();
+    }
+    activePopups.length = 0;
+  }
+
+  function update(state, baseState, economyState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     gameOverEl.hidden = !isGameOver;
     crosshair.style.display = isGameOver ? 'none' : 'block';
+
+    if (economyState) {
+      moneyValue.textContent = `${ECONOMY_CONFIG.currencySymbol}${economyState.money}`;
+      moneyPanel.classList.toggle('is-pulsing', economyState.pulsing);
+    }
 
     if (baseState) {
       const hp = Math.max(0, Math.ceil(baseState.health));
@@ -129,20 +220,22 @@ export function createHud({ onRestart } = {}) {
     );
     ammoValue.textContent = state.reloading ? 'RLD' : `${state.ammo}/${state.maxAmmo}`;
 
+    reloadIcon.classList.toggle('is-spinning', state.reloading);
+
     if (state.overheated) {
       weaponBadge.textContent = 'OVERHEAT';
       weaponBadge.className = 'weapon-badge is-overheat';
-      weaponHint.textContent = 'Cooling down...';
+      weaponHintText.textContent = 'Cooling down...';
     } else if (state.reloading) {
       weaponBadge.textContent = 'RELOADING';
       weaponBadge.className = 'weapon-badge is-reload';
-      weaponHint.textContent = `${Math.round(state.reloadProgress * 100)}%`;
+      weaponHintText.textContent = `${Math.round(state.reloadProgress * 100)}%`;
     } else {
       weaponBadge.textContent = '';
       weaponBadge.className = 'weapon-badge';
-      weaponHint.textContent = 'LMB fire · R reload';
+      weaponHintText.textContent = 'LMB fire · R reload';
     }
   }
 
-  return { update };
+  return { update, spawnMoneyPopup, updatePopups, clearPopups };
 }
