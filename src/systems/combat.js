@@ -11,6 +11,7 @@ export function createCombatSystem({
   turret,
   beach,
   ocean,
+  enemies,
   projectiles,
   onHit,
 }) {
@@ -19,9 +20,10 @@ export function createCombatSystem({
   const pointerNDC = new THREE.Vector2(0, 0);
 
   const rockSet = new Set(beach.rocks.children);
-  const hitTargets = [beach.terrain, ocean.mesh, ...beach.rocks.children];
+  const staticTargets = [beach.terrain, ocean.mesh, ...beach.rocks.children];
 
-  // Weapon state
+  // Weapon & control state
+  let enabled = true;
   let ammo = weapon.ammoCapacity;
   let heat = 0;
   let overheated = false;
@@ -32,6 +34,7 @@ export function createCombatSystem({
   let recoilOffset = 0;
   let crosshairRecoil = 0;
   let clamped = false;
+  let targetOnEnemy = false;
 
   // Reusable math objects
   const targetPoint = new THREE.Vector3();
@@ -51,7 +54,16 @@ export function createCombatSystem({
   let crosshairX = window.innerWidth * 0.5;
   let crosshairY = window.innerHeight * 0.5;
 
+  function getHitTargets() {
+    if (!enemies) return staticTargets;
+    const enemyMeshes = enemies.getHitMeshes();
+    return enemyMeshes.length > 0 ? enemyMeshes.concat(staticTargets) : staticTargets;
+  }
+
   function classifyHit(object) {
+    if (object.userData && object.userData.enemyId !== undefined) {
+      return object.userData.enemyType || 'enemy';
+    }
     if (object === ocean.mesh) return 'water';
     if (object === beach.terrain) return 'sand';
     if (rockSet.has(object)) return 'rock';
@@ -66,7 +78,7 @@ export function createCombatSystem({
   }
 
   function startReload() {
-    if (reloading || ammo >= weapon.ammoCapacity) return;
+    if (!enabled || reloading || ammo >= weapon.ammoCapacity) return;
     reloading = true;
     reloadTimer = weapon.reloadTime;
   }
@@ -76,7 +88,7 @@ export function createCombatSystem({
   }
 
   function onPointerDown(event) {
-    if (event.button !== 0) return;
+    if (!enabled || event.button !== 0) return;
     updatePointer(event);
     firing = true;
   }
@@ -108,6 +120,8 @@ export function createCombatSystem({
   domElement.addEventListener('contextmenu', onContextMenu);
 
   function updateAim(dt) {
+    const hitTargets = getHitTargets();
+
     raycaster.setFromCamera(pointerNDC, camera);
     const hits = raycaster.intersectObjects(hitTargets, false);
 
@@ -134,7 +148,6 @@ export function createCombatSystem({
     turret.yawPivot.rotation.y += (targetYaw - turret.yawPivot.rotation.y) * blend;
     turret.pitchPivot.rotation.x += (targetPitch - turret.pitchPivot.rotation.x) * blend;
 
-    // Ensure world matrices reflect latest rotation before projecting crosshair / firing
     turret.root.updateMatrixWorld(true);
 
     turret.pitchPivot.getWorldQuaternion(barrelQuat);
@@ -144,12 +157,15 @@ export function createCombatSystem({
     raycaster.set(muzzleSteadyPos, muzzleDir);
     raycaster.far = weapon.maxRange;
     const aimHits = raycaster.intersectObjects(hitTargets, false);
+    raycaster.far = Infinity;
+
     if (aimHits.length > 0) {
       screenPos.copy(aimHits[0].point);
+      targetOnEnemy = aimHits[0].object.userData?.enemyId !== undefined;
     } else {
       screenPos.copy(muzzleSteadyPos).addScaledVector(muzzleDir, AIM_CONFIG.defaultTargetDistance);
+      targetOnEnemy = false;
     }
-    raycaster.far = Infinity;
 
     screenPos.project(camera);
     crosshairX = (screenPos.x * 0.5 + 0.5) * window.innerWidth;
@@ -159,7 +175,6 @@ export function createCombatSystem({
   function fireShot() {
     turret.muzzleAnchor.getWorldPosition(muzzleWorldPos);
 
-    // Small randomized spread growing gently with heat
     const spread = weapon.baseSpread + heat * weapon.heatSpreadBonus;
     rightAxis.crossVectors(muzzleDir, UP).normalize();
     upAxis.crossVectors(rightAxis, muzzleDir).normalize();
@@ -174,17 +189,21 @@ export function createCombatSystem({
 
     raycaster.set(muzzleWorldPos, shotDir);
     raycaster.far = weapon.maxRange;
-    const hits = raycaster.intersectObjects(hitTargets, false);
+    const hits = raycaster.intersectObjects(getHitTargets(), false);
     raycaster.far = Infinity;
 
     let endPoint;
     let hitType = 'sky';
     let hitNormal = null;
+    let hitEnemyId = null;
 
     if (hits.length > 0) {
       const hit = hits[0];
       endPoint = hit.point;
       hitType = classifyHit(hit.object);
+      if (hit.object.userData && hit.object.userData.enemyId !== undefined) {
+        hitEnemyId = hit.object.userData.enemyId;
+      }
       if (hit.face) {
         hitNormal = hit.face.normal
           .clone()
@@ -193,6 +212,11 @@ export function createCombatSystem({
       }
     } else {
       endPoint = muzzleWorldPos.clone().addScaledVector(shotDir, weapon.maxRange);
+    }
+
+    // Apply enemy damage immediately on hit; tracer stops at the exact touched point
+    if (hitEnemyId !== null && enemies) {
+      enemies.damageEnemy(hitEnemyId, weapon.damage, endPoint);
     }
 
     projectiles.spawnShot({
@@ -207,6 +231,7 @@ export function createCombatSystem({
     if (onHit) {
       onHit({
         type: hitType,
+        enemyId: hitEnemyId,
         point: endPoint,
         normal: hitNormal,
         damage: weapon.damage,
@@ -244,9 +269,13 @@ export function createCombatSystem({
   }
 
   function update(dt) {
+    if (!enabled) {
+      updateBarrelVisuals(dt);
+      return;
+    }
+
     updateAim(dt);
 
-    // Reload timer
     if (reloading) {
       reloadTimer -= dt;
       if (reloadTimer <= 0) {
@@ -256,7 +285,6 @@ export function createCombatSystem({
       }
     }
 
-    // Fire rate accumulator (preserve overshoot for accurate shotsPerSecond)
     if (fireCooldown > 0) {
       fireCooldown -= dt;
     }
@@ -284,6 +312,36 @@ export function createCombatSystem({
     updateBarrelVisuals(dt);
   }
 
+  function setEnabled(value) {
+    enabled = Boolean(value);
+    if (!enabled) {
+      firing = false;
+    }
+  }
+
+  function reset() {
+    enabled = true;
+    ammo = weapon.ammoCapacity;
+    heat = 0;
+    overheated = false;
+    reloading = false;
+    reloadTimer = 0;
+    fireCooldown = 0;
+    firing = false;
+    recoilOffset = 0;
+    crosshairRecoil = 0;
+    clamped = false;
+    targetOnEnemy = false;
+    targetYaw = 0;
+    targetPitch = 0;
+    turret.yawPivot.rotation.y = 0;
+    turret.pitchPivot.rotation.x = 0;
+    turret.recoilGroup.position.z = 0;
+    for (const part of turret.heatedParts) {
+      part.material.emissiveIntensity = 0;
+    }
+  }
+
   function getState() {
     const chCfg = EFFECTS_CONFIG.crosshair;
     const spreadPx =
@@ -299,6 +357,7 @@ export function createCombatSystem({
       reloading,
       reloadProgress: reloading ? 1 - reloadTimer / weapon.reloadTime : 0,
       clamped,
+      targetOnEnemy,
       firing: firing && !overheated && !reloading,
       crosshairX,
       crosshairY,
@@ -315,5 +374,5 @@ export function createCombatSystem({
     domElement.removeEventListener('contextmenu', onContextMenu);
   }
 
-  return { update, getState, startReload, dispose };
+  return { update, getState, startReload, setEnabled, reset, dispose };
 }

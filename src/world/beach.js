@@ -290,5 +290,9 @@ export function createBeach() {
     foam.material.opacity = cfg.foam.baseOpacity + wave * 0.14;
   }
 
-  return { group, terrain, rocks, update };
+  function getGroundHeight(x, z) {
+    return getBeachHeight(x, z, cfg);
+  }
+
+  return { group, terrain, rocks, getGroundHeight, update };
 }

@@ -63,7 +63,6 @@ export function createProjectiles(scene, muzzleAnchor) {
   const flash = createMuzzleFlash(muzzleAnchor);
   let flashTimer = 0;
 
-  // Shared geometries for pooled-style lightweight spawning
   const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
   tracerGeo.rotateX(Math.PI / 2);
 
@@ -180,7 +179,6 @@ export function createProjectiles(scene, muzzleAnchor) {
   }
 
   function spawnShot({ start, end, dir, hitType, hitNormal, weapon }) {
-    // Muzzle flash
     flash.group.visible = true;
     flash.group.rotation.z = Math.random() * Math.PI * 2;
     const s = weapon.muzzleFlashScale * randomRange(0.85, 1.2);
@@ -190,7 +188,6 @@ export function createProjectiles(scene, muzzleAnchor) {
     flash.light.distance = weapon.muzzleLightDistance;
     flashTimer = weapon.muzzleFlashDuration;
 
-    // Tracer bolt
     const distance = start.distanceTo(end);
     const mesh = new THREE.Mesh(
       tracerGeo,
@@ -214,8 +211,48 @@ export function createProjectiles(scene, muzzleAnchor) {
     });
   }
 
+  function spawnEnemyTracer({ start, end, color, speed }) {
+    const dir = new THREE.Vector3().subVectors(end, start).normalize();
+    const distance = start.distanceTo(end);
+    const mesh = new THREE.Mesh(tracerGeo, getBasicMaterial(color, 0.95, true));
+    mesh.scale.set(0.04, 0.04, 1.5);
+    mesh.position.copy(start);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    fxGroup.add(mesh);
+
+    tracers.push({
+      mesh,
+      start: start.clone(),
+      end: end.clone(),
+      dir,
+      distance,
+      traveled: 0,
+      speed,
+      hitType: 'sand',
+      hitNormal: new THREE.Vector3(0, 0.5, 1).normalize(),
+    });
+  }
+
+  function spawnWake(x, z) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: EFFECTS_CONFIG.water.rippleColor,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+    });
+    const puff = new THREE.Mesh(puffGeo, mat);
+    puff.position.set(x, 0.08, z);
+    puff.scale.set(0.65, 0.14, 0.65);
+    fxGroup.add(puff);
+    puffs.push({
+      mesh: puff,
+      age: 0,
+      life: 0.55,
+      baseSize: 0.65,
+    });
+  }
+
   function update(dt) {
-    // Update muzzle flash
     if (flashTimer > 0) {
       flashTimer -= dt;
       if (flashTimer <= 0) {
@@ -224,7 +261,6 @@ export function createProjectiles(scene, muzzleAnchor) {
       }
     }
 
-    // Update tracers
     for (let i = tracers.length - 1; i >= 0; i--) {
       const tr = tracers[i];
       tr.traveled += tr.speed * dt;
@@ -237,7 +273,6 @@ export function createProjectiles(scene, muzzleAnchor) {
       }
     }
 
-    // Update splash/dust particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
       p.age += dt;
@@ -248,11 +283,10 @@ export function createProjectiles(scene, muzzleAnchor) {
       }
       p.vel.y -= p.gravity * dt;
       p.mesh.position.addScaledVector(p.vel, dt);
-      const scale = p.baseSize * (1 - p.age / p.life * 0.65);
+      const scale = p.baseSize * (1 - (p.age / p.life) * 0.65);
       p.mesh.scale.setScalar(scale);
     }
 
-    // Update water ripples
     for (let i = ripples.length - 1; i >= 0; i--) {
       const r = ripples[i];
       r.age += dt;
@@ -267,7 +301,6 @@ export function createProjectiles(scene, muzzleAnchor) {
       r.mesh.material.opacity = r.startOpacity * (1 - t);
     }
 
-    // Update sand impact puffs
     for (let i = puffs.length - 1; i >= 0; i--) {
       const pf = puffs[i];
       pf.age += dt;
@@ -279,10 +312,34 @@ export function createProjectiles(scene, muzzleAnchor) {
       }
       const t = pf.age / pf.life;
       pf.mesh.scale.setScalar(pf.baseSize * (1 + t * 2.2));
-      pf.mesh.position.y += dt * 0.9;
-      pf.mesh.material.opacity = 0.58 * (1 - t);
+      pf.mesh.position.y += dt * 0.7;
+      pf.mesh.material.opacity = 0.52 * (1 - t);
     }
   }
 
-  return { spawnShot, update };
+  function reset() {
+    flashTimer = 0;
+    flash.group.visible = false;
+    flash.light.intensity = 0;
+
+    for (const tr of tracers) fxGroup.remove(tr.mesh);
+    tracers.length = 0;
+
+    for (const p of particles) fxGroup.remove(p.mesh);
+    particles.length = 0;
+
+    for (const r of ripples) {
+      fxGroup.remove(r.mesh);
+      r.mesh.material.dispose();
+    }
+    ripples.length = 0;
+
+    for (const pf of puffs) {
+      fxGroup.remove(pf.mesh);
+      pf.mesh.material.dispose();
+    }
+    puffs.length = 0;
+  }
+
+  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, update, reset };
 }

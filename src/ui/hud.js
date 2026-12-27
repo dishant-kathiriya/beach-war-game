@@ -1,8 +1,17 @@
-export function createHud() {
+export function createHud({ onRestart } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
 
   root.innerHTML = `
+    <div class="base-health-panel" id="hud-base-panel">
+      <img src="/assets/icons/health.svg" alt="" class="hud-icon" />
+      <span class="base-health-label">BASE</span>
+      <div class="base-health-track">
+        <div class="base-health-fill" id="hud-base-fill"></div>
+      </div>
+      <span class="base-health-value" id="hud-base-value">100/100</span>
+    </div>
+
     <div class="crosshair" id="hud-crosshair">
       <span class="ch-tick ch-top"></span>
       <span class="ch-tick ch-right"></span>
@@ -34,12 +43,24 @@ export function createHud() {
         <span class="meter-value" id="hud-ammo-value">50/50</span>
       </div>
 
-      <div class="weapon-hint" id="hud-weapon-hint">R to reload</div>
+      <div class="weapon-hint" id="hud-weapon-hint">LMB fire · R reload</div>
+    </div>
+
+    <div class="gameover-overlay" id="hud-gameover" hidden>
+      <div class="gameover-card">
+        <img src="/assets/icons/health.svg" alt="" class="gameover-icon" />
+        <h1 class="gameover-title">GAME OVER</h1>
+        <p class="gameover-subtitle">The beach bunker has fallen.</p>
+        <button type="button" class="restart-btn" id="hud-restart-btn">Restart</button>
+      </div>
     </div>
   `;
 
   document.body.appendChild(root);
 
+  const basePanel = root.querySelector('#hud-base-panel');
+  const baseFill = root.querySelector('#hud-base-fill');
+  const baseValue = root.querySelector('#hud-base-value');
   const crosshair = root.querySelector('#hud-crosshair');
   const chStatus = root.querySelector('#hud-ch-status');
   const weaponName = root.querySelector('#hud-weapon-name');
@@ -49,11 +70,33 @@ export function createHud() {
   const ammoFill = root.querySelector('#hud-ammo-fill');
   const ammoValue = root.querySelector('#hud-ammo-value');
   const weaponHint = root.querySelector('#hud-weapon-hint');
+  const gameOverEl = root.querySelector('#hud-gameover');
+  const restartBtn = root.querySelector('#hud-restart-btn');
 
-  function update(state) {
+  if (onRestart) {
+    restartBtn.addEventListener('click', onRestart);
+  }
+
+  function update(state, baseState) {
+    const isGameOver = Boolean(baseState && baseState.gameOver);
+    gameOverEl.hidden = !isGameOver;
+    crosshair.style.display = isGameOver ? 'none' : 'block';
+
+    if (baseState) {
+      const hp = Math.max(0, Math.ceil(baseState.health));
+      const maxHp = Math.max(1, baseState.maxHealth);
+      const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+      baseFill.style.width = `${pct}%`;
+      baseFill.classList.toggle('is-warn', pct > 25 && pct <= 55);
+      baseFill.classList.toggle('is-crit', pct <= 25);
+      baseValue.textContent = `${hp}/${maxHp}`;
+      basePanel.classList.toggle('is-damaged', baseState.damageFlash > 0);
+    }
+
     crosshair.style.transform = `translate3d(${state.crosshairX}px, ${state.crosshairY}px, 0)`;
     crosshair.style.setProperty('--gap', `${state.spreadPx.toFixed(1)}px`);
     crosshair.classList.toggle('is-clamped', state.clamped);
+    crosshair.classList.toggle('is-on-target', state.targetOnEnemy && !state.overheated);
     crosshair.classList.toggle('is-overheated', state.overheated);
     crosshair.classList.toggle('is-reloading', state.reloading);
 
@@ -80,7 +123,10 @@ export function createHud() {
       : Math.round((state.ammo / state.maxAmmo) * 100);
     ammoFill.style.width = `${ammoPct}%`;
     ammoFill.classList.toggle('is-reloading', state.reloading);
-    ammoFill.classList.toggle('is-low', !state.reloading && state.ammo <= Math.ceil(state.maxAmmo * 0.25));
+    ammoFill.classList.toggle(
+      'is-low',
+      !state.reloading && state.ammo <= Math.ceil(state.maxAmmo * 0.25),
+    );
     ammoValue.textContent = state.reloading ? 'RLD' : `${state.ammo}/${state.maxAmmo}`;
 
     if (state.overheated) {

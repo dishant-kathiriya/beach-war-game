@@ -1,12 +1,14 @@
 import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
+import { BASE_CONFIG } from './data/enemies.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
 import { createBeach } from './world/beach.js';
 import { createLights } from './world/lights.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
+import { createEnemyManager } from './entities/enemy.js';
 import { createCombatSystem } from './systems/combat.js';
 import { createHud } from './ui/hud.js';
 
@@ -49,15 +51,55 @@ function init() {
   scene.add(turret.root);
 
   const projectiles = createProjectiles(scene, turret.muzzleAnchor);
+
+  const baseState = {
+    health: BASE_CONFIG.maxHealth,
+    maxHealth: BASE_CONFIG.maxHealth,
+    damageFlash: 0,
+    gameOver: false,
+  };
+
+  function onBaseDamage(amount) {
+    if (baseState.gameOver) return;
+    baseState.health = Math.max(0, baseState.health - amount);
+    baseState.damageFlash = BASE_CONFIG.damageFlashDuration;
+
+    if (baseState.health <= 0) {
+      baseState.gameOver = true;
+      document.body.classList.add('is-gameover');
+      combat.setEnabled(false);
+    }
+  }
+
+  const enemies = createEnemyManager({
+    scene,
+    beach,
+    projectiles,
+    onBaseDamage,
+  });
+
   const combat = createCombatSystem({
     camera,
     domElement: renderer.domElement,
     turret,
     beach,
     ocean,
+    enemies,
     projectiles,
   });
-  const hud = createHud();
+
+  function restartGame() {
+    baseState.health = BASE_CONFIG.maxHealth;
+    baseState.damageFlash = 0;
+    baseState.gameOver = false;
+    document.body.classList.remove('is-gameover');
+
+    enemies.reset();
+    projectiles.reset();
+    combat.reset();
+  }
+
+  const hud = createHud({ onRestart: restartGame });
 
   const timer = new THREE.Timer();
   timer.connect(document);
@@ -77,9 +119,18 @@ function init() {
 
     ocean.update(elapsed);
     beach.update(elapsed);
+
+    if (baseState.damageFlash > 0) {
+      baseState.damageFlash = Math.max(0, baseState.damageFlash - dt);
+    }
+
+    if (!baseState.gameOver) {
+      enemies.update(dt, elapsed, { spawningEnabled: true, camera });
+    }
+
     combat.update(dt);
     projectiles.update(dt);
-    hud.update(combat.getState());
+    hud.update(combat.getState(), baseState);
 
     renderer.render(scene, camera);
   }
