@@ -55,8 +55,9 @@ function createMuzzleFlash(muzzleAnchor) {
   return { group, light };
 }
 
-export function createProjectiles(scene, muzzleAnchor, oceanRef = null) {
+export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particlesRef = null) {
   let ocean = oceanRef;
+  let particleSys = particlesRef;
   const fxGroup = new THREE.Group();
   fxGroup.name = 'ProjectilesAndFX';
   scene.add(fxGroup);
@@ -163,6 +164,13 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null) {
         endScale: EFFECTS_CONFIG.water.rippleEndScale,
         startOpacity: EFFECTS_CONFIG.water.rippleOpacity,
       });
+      if (particleSys && particleSys.emitWaterSpray) {
+        particleSys.emitWaterSpray(surfacePoint, 0.75);
+      }
+    } else if (hitType === 'enemyBoat') {
+      if (particleSys && particleSys.emitExplosion) {
+        particleSys.emitExplosion(surfacePoint, 0.85);
+      }
     } else if (hitType === 'sand') {
       const mat = new THREE.MeshBasicMaterial({
         color: EFFECTS_CONFIG.sand.puffColor,
@@ -192,6 +200,9 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null) {
     flash.light.intensity = weapon.muzzleLightIntensity;
     flash.light.distance = weapon.muzzleLightDistance;
     flashTimer = weapon.muzzleFlashDuration;
+    if (particleSys && particleSys.emitMuzzleSmoke) {
+      particleSys.emitMuzzleSmoke(start, dir);
+    }
 
     const distance = start.distanceTo(end);
     const mesh = new THREE.Mesh(
@@ -353,5 +364,9 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null) {
     ocean = nextOcean;
   }
 
-  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, setOcean, update, reset };
+  function setParticles(nextParticles) {
+    particleSys = nextParticles;
+  }
+
+  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, setOcean, setParticles, update, reset };
 }

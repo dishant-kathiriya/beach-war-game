@@ -12,6 +12,7 @@ import { createLights } from './world/lights.js';
 import { createPBRMaterialLibrary } from './render/textures.js';
 import { createEnvironmentLighting } from './render/environment.js';
 import { createTerrainAndFoliage } from './render/instancing.js';
+import { createParticleSystem } from './render/particles.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
@@ -68,10 +69,13 @@ function init() {
   const environment = createEnvironmentLighting(renderer, scene, initialPreset);
   const textureLib = createPBRMaterialLibrary(renderer, initialPreset);
   const terrainFoliage = createTerrainAndFoliage({ scene, beach });
+  const particles = createParticleSystem({ scene, ocean });
   beach.applyPBR(textureLib);
   turret.applyPBR(textureLib);
   terrainFoliage.applyQuality(currentQualityId, textureLib);
   ocean.applyQuality(currentQualityId);
+  sky.applyQuality(currentQualityId);
+  particles.applyQuality(currentQualityId);
   lights.applyQuality(initialPreset);
 
   function setQuality(qualityId) {
@@ -87,9 +91,11 @@ function init() {
     turret.applyPBR(textureLib);
     terrainFoliage.applyQuality(qualityId, textureLib);
     ocean.applyQuality(qualityId);
+    sky.applyQuality(qualityId);
+    particles.applyQuality(qualityId);
   }
 
-  const projectiles = createProjectiles(scene, turret.muzzleAnchor, ocean);
+  const projectiles = createProjectiles(scene, turret.muzzleAnchor, ocean, particles);
 
   const baseState = {
     health: BASE_CONFIG.maxHealth,
@@ -169,6 +175,7 @@ function init() {
     enemies,
     economy,
     projectiles,
+    particles,
   });
 
   const waves = createWaveSystem({
@@ -277,6 +284,7 @@ function init() {
     troops.reset();
     enemies.reset();
     projectiles.reset();
+    particles.reset();
     airstrike.reset();
     combat.reset();
     waves.reset();
@@ -352,6 +360,7 @@ function init() {
     const dt = Math.min(timer.getDelta(), 0.05);
     const elapsed = timer.getElapsed();
 
+    sky.update(elapsed);
     ocean.update(elapsed);
     beach.update(elapsed);
 
@@ -393,6 +402,7 @@ function init() {
 
     combat.update(dt);
     projectiles.update(dt);
+    particles.update(dt);
     economy.update(dt);
     hud.updatePopups(dt, camera);
     hud.update(

@@ -118,6 +118,7 @@ export function createAirStrikeSystem({
   enemies,
   economy,
   projectiles,
+  particles,
 }) {
   const cfg = AIRSTRIKE_CONFIG;
   const fxGroup = new THREE.Group();
@@ -226,6 +227,14 @@ export function createAirStrikeSystem({
 
     if (projectiles && projectiles.spawnSplash) {
       projectiles.spawnSplash(point, new THREE.Vector3(0, 1, 0), 'enemyBoat');
+    }
+    if (particles && particles.emitExplosion) {
+      particles.emitExplosion(point, 1.55);
+      const waterY = ocean && ocean.getWaterHeight ? ocean.getWaterHeight(point.x, point.z) : 0;
+      const groundY = beach && beach.getGroundHeight ? beach.getGroundHeight(point.x, point.z) : 0;
+      if (groundY < waterY && particles.emitWaterSpray) {
+        particles.emitWaterSpray(point, 1.65);
+      }
     }
 
     // Damage ENEMIES ONLY within blastRadius — strictly ZERO friendly fire

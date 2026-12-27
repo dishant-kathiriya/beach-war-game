@@ -1,0 +1,85 @@
+export const PARTICLE_QUALITY = {
+  low: {
+    maxSmoke: 24,
+    maxFire: 20,
+    maxSpray: 28,
+    maxDebris: 18,
+    cloudSteps: 0,
+    vaporStrength: 0.0,
+    muzzleSmokeChance: 0.25,
+  },
+  medium: {
+    maxSmoke: 72,
+    maxFire: 60,
+    maxSpray: 80,
+    maxDebris: 56,
+    cloudSteps: 8,
+    vaporStrength: 0.14,
+    muzzleSmokeChance: 0.55,
+  },
+  high: {
+    maxSmoke: 140,
+    maxFire: 110,
+    maxSpray: 150,
+    maxDebris: 100,
+    cloudSteps: 16,
+    vaporStrength: 0.26,
+    muzzleSmokeChance: 0.85,
+  },
+};
+
+export const PARTICLE_PRESETS = {
+  smoke: {
+    // Low opacity + quick upward drift so smoke never hides enemies
+    maxOpacity: 0.32,
+    minLife: 0.75,
+    maxLife: 1.45,
+    startScale: 0.42,
+    peakScale: 1.55,
+    buoyancy: 2.8,
+    drag: 1.6,
+    color: 0x6f6860,
+  },
+  fire: {
+    maxOpacity: 0.86,
+    minLife: 0.25,
+    maxLife: 0.55,
+    startScale: 0.48,
+    peakScale: 1.45,
+    buoyancy: 3.4,
+    drag: 2.0,
+    colors: [0xffae42, 0xff7033, 0xffe8a3],
+  },
+  spray: {
+    maxOpacity: 0.78,
+    minLife: 0.38,
+    maxLife: 0.78,
+    startScale: 0.14,
+    peakScale: 0.26,
+    gravity: 13.5,
+    drag: 0.65,
+    colors: [0xffffff, 0xd8eff5, 0xa8d6e2],
+  },
+  debris: {
+    maxOpacity: 1.0,
+    minLife: 0.55,
+    maxLife: 1.05,
+    startScale: 0.16,
+    peakScale: 0.24,
+    gravity: 17.0,
+    drag: 0.3,
+    colors: [0x4a453f, 0x6f5a46, 0x2f2d2a],
+  },
+};
+
+export const CLOUD_CONFIG = {
+  minElevation: 0.1,
+  maxElevation: 0.65,
+  windSpeed: 0.014,
+  coverage: 0.44,
+  density: 0.62,
+  litColor: 0xffd5a1,
+  shadowColor: 0x6e4f68,
+  vaporColor: 0xf4c79d,
+  silverLiningStrength: 0.65,
+};
