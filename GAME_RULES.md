@@ -21,8 +21,11 @@ public/assets/     models, textures, sounds, LUT
 ```
 
 ## Confirmed Design Decisions
-- **Core loop:** Prepare → fight a wave → collect rewards → shop → harder wave. Lose when base health reaches `0`; win by surviving wave `20`.
-- **Visual mood:** Golden-hour sunset (warm low sunlight, glowing sky gradient, horizon haze; volumetric clouds in Step 15 and god rays/camera effects in Step 16).
+- **Core loop:** Main Menu → Campaign List → Level Map → prepare/upgrade → fight a 5-wave level → unlock next level & save progress → special boss Level 11 unlocks after Level 10. (Replaces the earlier single 20-wave mode.)
+- **Campaigns:** **25 campaigns** generated from data formulas (not separate code), reusing the same level layout with 4 theme palettes (**beach**, **desert**, **snow**, **harbor**). Each campaign has **10 standard levels** (5 waves each; levels **3, 6, and 10** end with a boss) plus **Level 11** (special boss fight with a special reward, unlocked after clearing Level 10).
+- **First build milestone:** Build **Campaign 1, Levels 1 to 3** first, verify the full loop, menus, upgrades, and browser save before unlocking all 25 campaigns.
+- **Originality:** Original art, geometry, UI, and names only.
+- **Visual mood:** Golden-hour sunset (warm low sunlight, glowing sky gradient, horizon haze; volumetric clouds in Step 15 and god rays/camera effects in Step 18).
 - **Camera & framing:** Elevated concrete/sandbag bunker looking straight out to sea (`-Z`).
 - **Aiming:** Free cursor aiming (pointer stays visible for shooting, shop, and air strike targeting). Raise the gun's upward aim limit (`maxPitch`) in the aircraft step (Step 9) so planes can be hit.
 - **Economy & shopping:** Kill rewards are added immediately during waves. Unspent money carries over between waves. A 60-second shop break follows each wave, with a button to start the next wave early.
@@ -91,36 +94,76 @@ Each gun has upgrades with 3 levels:
 - A `60` second shop break follows each wave, with a button to start early.
 - Surviving a wave pays a bonus of `$100 + $25 × wave`.
 
+## Campaign Mode, Themes & Scaling Formulas (Step 16 onward)
+Replaces the earlier single 20-wave mode. All 25 campaigns and their levels are **generated procedurally from formulas in `src/data/campaigns.js`**, never separate per-campaign code.
+
+- **Structure per campaign:**
+  - **10 standard levels** (`5` waves per level). Levels **3, 6, and 10** end with a boss wave.
+  - **Level 11 (Special Boss):** Unlocks after clearing Level 10; awards a special reward (bonus money / exclusive gun tier or skin).
+- **4 themes (same layout, theme colors/lighting/sky only):**
+  - `beach` (warm golden sunset sand & teal sea)
+  - `desert` (ochre dunes, amber sky, arid rocky seafront)
+  - `snow` (crisp frosted shore, icy slate water, pale dusk sky)
+  - `harbor` (industrial concrete quay, steel-blue water, dusk lanterns/haze)
+- **Scaling formulas (linear, easy to tune in `src/data/`):**
+  - Campaign multiplier: `1 + 0.15 × (campaign - 1)` *(+15% enemy HP & damage per campaign)*
+  - Level multiplier: `1 + 0.05 × (level - 1)` *(+5% enemy HP & damage per level)*
+  - Total HP / damage multiplier: `campaignMult × levelMult`
+  - Reward multiplier: `1 + 0.10 × (campaign - 1)` *(+10% rewards per campaign)*
+
+| Campaign | Campaign Mult | Lvl 1 HP/DMG | Lvl 10 HP/DMG | Lvl 11 Special Boss | Reward Mult |
+| --- | --- | --- | --- | --- | --- |
+| **1** | `1.00×` | `1.00×` | `1.45×` | `1.50×` | `1.00×` |
+| **10** | `2.35×` | `2.35×` | `3.41×` | `3.53×` | `1.90×` |
+| **25** | `4.60×` | `4.60×` | `6.67×` | `6.90×` | `3.40×` |
+
+*(Note: Linear scaling is used instead of compounding `1.15^24 ≈ 28.6×` so Campaign 25 remains playable with upgraded guns unlocked every 5 campaigns.)*
+
+### Expanded Gun Progression & Fire Power (Step 16)
+- Each gun has **Damage** and **Fire Rate** upgrades up to **level 10** (in addition to Cooling, Ammo box, Scope, and Skins).
+- A stronger gun tier unlocks **every 5 campaigns** (Campaigns 1, 5, 10, 15, 20, 25).
+- The **Gun Upgrade screen** displays visual stat bars for **Damage**, **Fire Rate**, **Magazine**, and **Reload**.
+
+### New Screens & Persistence (Step 16)
+- **Main Menu**, **Campaign List** (25 themed campaigns), **Level Map** (Levels 1–10 + locked/unlocked Level 11 special boss), and **Gun Upgrade** screen.
+- Winning a level unlocks the next. **Browser `localStorage` saves** unlocked campaigns/levels, money, owned guns, and upgrade levels.
+
+### Extra Combat Features (Step 17)
+- **Twin guns** (dual-barrel alternating/paired fire mode).
+- **Rocket button** (active player-fired rocket salvo with cooldown).
+- **Paratroopers** (enemy troops descending under parachutes).
+- **Bigger explosions** (layered fireballs, shockwaves, debris, and subtle hit shake).
+
 ## Graphics Quality Tiers (Step 12 onward)
 Target **60 FPS**. Boats and warships must always match the ocean height (`getWaterHeight(x, z, t)`), and soldiers, troops, and ground vehicles must always match the terrain height (`getGroundHeight(x, z)`).
 
 | Step | Feature | Low | Medium | High |
 | --- | --- | --- | --- | --- |
-| 12 | PBR materials | Diffuse + basic roughness (512 px / shared) | Full 1K color/normal/roughness | Full 1K/2K PBR + anisotropic filtering |
-| 12 | HDRI sky lighting | Baked/low-res sunset gradient + PMREM | 1K HDRI PMREM environment | 2K HDRI PMREM environment |
+| 12 | PBR materials | Diffuse + basic roughness (256 px) | 512 px color/normal/roughness | 1024 px PBR + anisotropic filtering |
+| 12 | HDRI sky lighting | Low-res sunset PMREM (`0.45`) | PMREM (`0.85`) | PMREM (`1.05`) |
 | 13 | Distant ridged fractal cliffs | Simple low-poly ridge silhouette | Medium-detail ridged cliffs | High-detail ridged cliffs + blend |
-| 13 | Instanced procedural foliage | Minimal instances (palms/rocks) | Moderate noise-placed instances | Full instanced palms, grass, rocks |
-| 14 | Ocean wave spectrum | 3–4 layered Gerstner waves | 6 layered Gerstner waves | 8 layered Gerstner waves |
-| 14 | Ocean reflections | Env-map specular + sun glint | Half-res planar ocean reflection | High-res planar reflection (optional SSR on wet sand only if within 60 FPS) |
+| 13 | Instanced procedural foliage | Minimal instances (`0` grass) | Moderate noise-placed instances | Full instanced palms, grass, rocks |
+| 14 | Ocean wave spectrum | 4 layered Gerstner waves | 6 layered Gerstner waves | 8 layered Gerstner waves |
+| 14 | Ocean reflections | No planar reflection pass | Half-res (`0.5×`) planar reflection | Higher-res (`0.75×`) planar reflection |
 | 15 | Smoke/fire/spray/debris particles | Reduced particle caps | Standard instanced particles | High caps + soft fading spray/fire |
-| 15 | Volumetric clouds & vapor | Layered sky cloud cards (no ray-march) | Half-res ray-marched clouds (low step count) | Higher-step ray-marched clouds + light vapor |
-| 16 | Bloom | Off (or cheap additive glow) | Subtle `UnrealBloomPass` (half-res) | Tuned `UnrealBloomPass` |
-| 16 | God rays | Off | Simple radial/cone shafts | Full sunset god-rays pass |
-| 16 | Anamorphic lens streaks | Off | Off | Subtle horizontal sun/muzzle streaks |
-| 16 | Color grading | ACES tone mapping only | ACES + lightweight LUT/grade | ACES + full color grade/LUT |
-| 16 | Subtle motion blur | Off | Off | Subtle velocity/frame blur (toggleable) |
+| 15 | Volumetric clouds & vapor | Layered sky streak (no ray-march) | 8-step ray-marched clouds | 16-step ray-marched clouds + vapor |
+| 18 | Bloom | Off | Subtle `UnrealBloomPass` (half-res) | Tuned `UnrealBloomPass` |
+| 18 | God rays | Off | Simple radial/cone shafts | Full sunset god-rays pass |
+| 18 | Anamorphic lens streaks | Off | Off | Subtle horizontal sun/muzzle streaks |
+| 18 | Color grading | ACES tone mapping only | ACES + lightweight LUT/grade | ACES + full color grade/LUT |
+| 18 | Subtle motion blur | Off | Off | Subtle toggleable blur |
 
 **Ocean wave recommendation:** Use **layered Gerstner waves** (not FFT) so the exact same analytical wave formula drives both vertex displacement on the GPU and CPU `getWaterHeight(x, z, t)` sampling for boat/warship buoyancy at 60 FPS without expensive GPU readbacks.
 
 **Reflection comparison:** Use **planar reflection** for the open flat ocean (crisp off-screen sky/sun/ship/cliff reflections without edge artifacts). Use **screen-space reflections (SSR)** only if worth the cost — e.g. optional on **High** for close-up wet sand — never as the primary ocean reflection.
 
 ## Testing Checklist (for later steps)
-- [ ] Every enemy and boss can be killed and pays the correct reward.
+- [ ] Every enemy and boss can be killed and pays the correct scaled reward.
 - [ ] You cannot buy anything without enough money.
 - [ ] The next wave starts only after all enemies are gone.
-- [ ] Boss warning and large boss health bar appear automatically on waves 5, 10, 15, and 20.
-- [ ] Gun can aim high enough to hit dogfighter planes, fighter jets, and helicopters, and Rocket soldiers deal anti-air damage.
+- [ ] Boss warning and large boss health bar appear automatically on levels 3, 6, 10, and special boss level 11.
+- [ ] Gun can aim high enough to hit dogfighter planes, fighter jets, helicopters, and paratroopers, and Rocket soldiers deal anti-air damage.
 - [ ] Boats/warships stay flush with the water height and troops/ground units stay flush with the terrain height at every quality level.
 - [ ] Low, Medium, and High quality settings all work and target 60 FPS (Low is fastest).
-- [ ] Restart resets health, money, troops, and waves.
+- [ ] Campaign 1 Levels 1–3 unlock sequentially and save progress, money, guns, and upgrades in `localStorage`.
 - [ ] The game stays smooth with 50 enemies on screen.
