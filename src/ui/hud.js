@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ECONOMY_CONFIG } from '../data/economy.js';
 
-export function createHud({ onRestart } = {}) {
+export function createHud({ onRestart, onStartEarly } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
 
@@ -18,6 +18,23 @@ export function createHud({ onRestart } = {}) {
         <div class="base-health-fill" id="hud-base-fill"></div>
       </div>
       <span class="base-health-value" id="hud-base-value">100/100</span>
+    </div>
+
+    <div class="wave-panel" id="hud-wave-panel">
+      <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
+      <div class="wave-meta">
+        <span class="wave-title" id="hud-wave-title">WAVE 1/20</span>
+        <span class="wave-sub" id="hud-wave-sub">0 left</span>
+      </div>
+    </div>
+
+    <div class="wave-banner" id="hud-wave-banner" hidden></div>
+
+    <div class="break-card" id="hud-break-card" hidden>
+      <div class="break-title" id="hud-break-title">WAVE 1 CLEAR</div>
+      <div class="break-bonus" id="hud-break-bonus">Bonus +$125</div>
+      <div class="break-timer" id="hud-break-timer">Next wave in 30s</div>
+      <button type="button" class="start-early-btn" id="hud-start-early-btn">Start Early</button>
     </div>
 
     <div class="popup-layer" id="hud-popup-layer"></div>
@@ -73,6 +90,15 @@ export function createHud({ onRestart } = {}) {
         <button type="button" class="restart-btn" id="hud-restart-btn">Restart</button>
       </div>
     </div>
+
+    <div class="gameover-overlay" id="hud-victory" hidden>
+      <div class="gameover-card victory-card">
+        <img src="/assets/icons/wave.svg" alt="" class="gameover-icon" />
+        <h1 class="victory-title">VICTORY</h1>
+        <p class="gameover-subtitle">You defended the beach through all 20 waves.</p>
+        <button type="button" class="restart-btn" id="hud-victory-restart-btn">Play Again</button>
+      </div>
+    </div>
   `;
 
   document.body.appendChild(root);
@@ -82,6 +108,14 @@ export function createHud({ onRestart } = {}) {
   const basePanel = root.querySelector('#hud-base-panel');
   const baseFill = root.querySelector('#hud-base-fill');
   const baseValue = root.querySelector('#hud-base-value');
+  const waveTitle = root.querySelector('#hud-wave-title');
+  const waveSub = root.querySelector('#hud-wave-sub');
+  const waveBanner = root.querySelector('#hud-wave-banner');
+  const breakCard = root.querySelector('#hud-break-card');
+  const breakTitle = root.querySelector('#hud-break-title');
+  const breakBonus = root.querySelector('#hud-break-bonus');
+  const breakTimer = root.querySelector('#hud-break-timer');
+  const startEarlyBtn = root.querySelector('#hud-start-early-btn');
   const popupLayer = root.querySelector('#hud-popup-layer');
   const crosshair = root.querySelector('#hud-crosshair');
   const chStatus = root.querySelector('#hud-ch-status');
@@ -94,10 +128,24 @@ export function createHud({ onRestart } = {}) {
   const weaponHintText = root.querySelector('#hud-weapon-hint-text');
   const reloadIcon = root.querySelector('#hud-reload-icon');
   const gameOverEl = root.querySelector('#hud-gameover');
+  const victoryEl = root.querySelector('#hud-victory');
   const restartBtn = root.querySelector('#hud-restart-btn');
+  const victoryRestartBtn = root.querySelector('#hud-victory-restart-btn');
 
   if (onRestart) {
     restartBtn.addEventListener('click', onRestart);
+    victoryRestartBtn.addEventListener('click', onRestart);
+  }
+
+  if (onStartEarly) {
+    startEarlyBtn.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+    });
+    startEarlyBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      onStartEarly();
+    });
   }
 
   const activePopups = [];
@@ -163,14 +211,41 @@ export function createHud({ onRestart } = {}) {
     activePopups.length = 0;
   }
 
-  function update(state, baseState, economyState) {
+  function update(state, baseState, economyState, waveState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
+    const isVictory = Boolean(waveState && waveState.victory);
+    const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
+
     gameOverEl.hidden = !isGameOver;
-    crosshair.style.display = isGameOver ? 'none' : 'block';
+    victoryEl.hidden = !isVictory;
+    breakCard.hidden = !isBreak;
+    crosshair.style.display = isGameOver || isVictory || isBreak ? 'none' : 'block';
 
     if (economyState) {
       moneyValue.textContent = `${ECONOMY_CONFIG.currencySymbol}${economyState.money}`;
       moneyPanel.classList.toggle('is-pulsing', economyState.pulsing);
+    }
+
+    if (waveState) {
+      waveTitle.textContent = `WAVE ${waveState.wave}/${waveState.maxWave}`;
+      if (waveState.phase === 'break') {
+        const secs = Math.ceil(waveState.breakTimeLeft);
+        waveSub.textContent = `Break ${secs}s`;
+        breakTitle.textContent = `WAVE ${waveState.wave} CLEAR`;
+        breakBonus.textContent = `Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}`;
+        breakTimer.textContent = `Next wave in ${secs}s`;
+      } else if (waveState.phase === 'victory') {
+        waveSub.textContent = 'Cleared!';
+      } else {
+        waveSub.textContent = `${waveState.enemiesRemaining} left`;
+      }
+
+      if (waveState.bannerActive && !isGameOver && !isVictory) {
+        waveBanner.hidden = false;
+        waveBanner.textContent = waveState.bannerText;
+      } else {
+        waveBanner.hidden = true;
+      }
     }
 
     if (baseState) {
@@ -222,7 +297,11 @@ export function createHud({ onRestart } = {}) {
 
     reloadIcon.classList.toggle('is-spinning', state.reloading);
 
-    if (state.overheated) {
+    if (isBreak) {
+      weaponBadge.textContent = 'BREAK';
+      weaponBadge.className = 'weapon-badge is-reload';
+      weaponHintText.textContent = 'Firing paused';
+    } else if (state.overheated) {
       weaponBadge.textContent = 'OVERHEAT';
       weaponBadge.className = 'weapon-badge is-overheat';
       weaponHintText.textContent = 'Cooling down...';

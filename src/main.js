@@ -11,6 +11,7 @@ import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
 import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
+import { createWaveSystem } from './systems/waves.js';
 import { createHud } from './ui/hud.js';
 
 function init() {
@@ -61,13 +62,14 @@ function init() {
   };
 
   function onBaseDamage(amount) {
-    if (baseState.gameOver) return;
+    if (baseState.gameOver || waves.getState().victory) return;
     baseState.health = Math.max(0, baseState.health - amount);
     baseState.damageFlash = BASE_CONFIG.damageFlashDuration;
 
     if (baseState.health <= 0) {
       baseState.gameOver = true;
       document.body.classList.add('is-gameover');
+      document.body.classList.remove('is-break', 'is-victory');
       combat.setEnabled(false);
     }
   }
@@ -96,20 +98,34 @@ function init() {
     projectiles,
   });
 
+  const waves = createWaveSystem({
+    enemies,
+    economy,
+  });
+
   function restartGame() {
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
     baseState.gameOver = false;
-    document.body.classList.remove('is-gameover');
+    document.body.classList.remove('is-gameover', 'is-break', 'is-victory');
 
     economy.reset();
     enemies.reset();
     projectiles.reset();
     combat.reset();
+    waves.reset();
     hud.clearPopups();
   }
 
-  const hud = createHud({ onRestart: restartGame });
+  const hud = createHud({
+    onRestart: restartGame,
+    onStartEarly: () => {
+      if (waves.startNextWaveEarly()) {
+        document.body.classList.remove('is-break');
+        combat.setEnabled(true);
+      }
+    },
+  });
 
   const timer = new THREE.Timer();
   timer.connect(document);
@@ -134,15 +150,24 @@ function init() {
       baseState.damageFlash = Math.max(0, baseState.damageFlash - dt);
     }
 
-    if (!baseState.gameOver) {
-      enemies.update(dt, elapsed, { spawningEnabled: true, camera });
+    const waveStateBefore = waves.getState();
+    if (!baseState.gameOver && !waveStateBefore.victory) {
+      enemies.update(dt, elapsed, { spawningEnabled: false, camera });
+      waves.update(dt);
     }
+
+    const waveState = waves.getState();
+    const canCombatRun = !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting';
+    combat.setEnabled(canCombatRun);
+
+    document.body.classList.toggle('is-break', !baseState.gameOver && !waveState.victory && waveState.phase === 'break');
+    document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
 
     combat.update(dt);
     projectiles.update(dt);
     economy.update(dt);
     hud.updatePopups(dt, camera);
-    hud.update(combat.getState(), baseState, economy.getState());
+    hud.update(combat.getState(), baseState, economy.getState(), waveState);
 
     renderer.render(scene, camera);
   }

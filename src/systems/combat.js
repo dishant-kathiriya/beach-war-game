@@ -24,6 +24,7 @@ export function createCombatSystem({
 
   // Weapon & control state
   let enabled = true;
+  let enableGuardTimer = 0;
   let ammo = weapon.ammoCapacity;
   let heat = 0;
   let overheated = false;
@@ -88,7 +89,7 @@ export function createCombatSystem({
   }
 
   function onPointerDown(event) {
-    if (!enabled || event.button !== 0) return;
+    if (!enabled || enableGuardTimer > 0 || event.button !== 0) return;
     updatePointer(event);
     firing = true;
   }
@@ -269,6 +270,10 @@ export function createCombatSystem({
   }
 
   function update(dt) {
+    if (enableGuardTimer > 0) {
+      enableGuardTimer = Math.max(0, enableGuardTimer - dt);
+    }
+
     if (!enabled) {
       updateBarrelVisuals(dt);
       return;
@@ -313,14 +318,19 @@ export function createCombatSystem({
   }
 
   function setEnabled(value) {
-    enabled = Boolean(value);
-    if (!enabled) {
-      firing = false;
+    const next = Boolean(value);
+    if (next === enabled) return;
+    enabled = next;
+    firing = false;
+    // Prevent accidental click-through when resuming from break/UI buttons
+    if (enabled) {
+      enableGuardTimer = 0.2;
     }
   }
 
   function reset() {
     enabled = true;
+    enableGuardTimer = 0.12;
     ammo = weapon.ammoCapacity;
     heat = 0;
     overheated = false;

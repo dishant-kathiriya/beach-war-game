@@ -17,6 +17,13 @@ export function createEconomySystem() {
     return true;
   }
 
+  function awardBonus(amount) {
+    if (amount <= 0) return false;
+    money += amount;
+    pulseTimer = ECONOMY_CONFIG.moneyPulseDuration;
+    return true;
+  }
+
   function update(dt) {
     if (pulseTimer > 0) {
       pulseTimer = Math.max(0, pulseTimer - dt);
@@ -38,5 +45,5 @@ export function createEconomySystem() {
     };
   }
 
-  return { awardKill, update, reset, getState };
+  return { awardKill, awardBonus, update, reset, getState };
 }

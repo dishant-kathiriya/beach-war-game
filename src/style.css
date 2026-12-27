@@ -20,7 +20,9 @@ canvas {
   cursor: none;
 }
 
-body.is-gameover canvas {
+body.is-gameover canvas,
+body.is-break canvas,
+body.is-victory canvas {
   cursor: default;
 }
 
@@ -84,6 +86,137 @@ body.is-gameover canvas {
 .money-popup.is-boat {
   font-size: 19px;
   color: #ffea9e;
+}
+
+.wave-panel {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(18, 22, 30, 0.72);
+  border: 1px solid rgba(255, 232, 198, 0.24);
+  backdrop-filter: blur(6px);
+  color: #f7f1e3;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.wave-meta {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.wave-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffe2ad;
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-sub {
+  font-size: 10px;
+  font-weight: 600;
+  color: rgba(247, 241, 227, 0.76);
+  font-variant-numeric: tabular-nums;
+}
+
+.wave-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 18px;
+  border-radius: 999px;
+  background: rgba(18, 22, 30, 0.72);
+  border: 1px solid rgba(255, 210, 122, 0.45);
+  color: #ffe299;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  white-space: nowrap;
+}
+
+.wave-banner[hidden] {
+  display: none;
+}
+
+.break-card {
+  position: fixed;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 260px;
+  padding: 18px 24px;
+  border-radius: 12px;
+  background: rgba(18, 22, 30, 0.84);
+  border: 1px solid rgba(255, 210, 122, 0.42);
+  backdrop-filter: blur(6px);
+  color: #f7f1e3;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.break-card[hidden] {
+  display: none;
+}
+
+.break-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ffe299;
+}
+
+.break-bonus {
+  font-size: 14px;
+  font-weight: 700;
+  color: #9de08a;
+}
+
+.break-timer {
+  font-size: 12px;
+  color: rgba(247, 241, 227, 0.78);
+  margin-bottom: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-early-btn {
+  padding: 8px 22px;
+  border: 1px solid rgba(255, 210, 122, 0.75);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f4a261, #d97736);
+  color: #16181e;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.start-early-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.victory-card {
+  border-color: rgba(140, 225, 130, 0.5);
+}
+
+.victory-title {
+  margin: 0 0 6px;
+  font-size: 28px;
+  letter-spacing: 0.08em;
+  color: #9be08a;
 }
 
 .base-health-panel {

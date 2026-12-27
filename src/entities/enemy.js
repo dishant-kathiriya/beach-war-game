@@ -249,9 +249,14 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
   scene.add(enemyGroup);
 
   const enemies = new Map();
+  const IMPLEMENTED_TYPES = new Set(['rifle_soldier', 'speedboat']);
   let nextId = 1;
   let spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
   let laneIndex = 0;
+
+  function canSpawn(typeId) {
+    return IMPLEMENTED_TYPES.has(typeId);
+  }
 
   function countByKind(kind) {
     let count = 0;
@@ -261,8 +266,16 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
     return count;
   }
 
-  function spawnSoldier(dropX, dropZ) {
-    if (countByKind('soldier') >= STEP3_SPAWN_CONFIG.maxActiveSoldiers) return null;
+  function getAliveCount() {
+    let count = 0;
+    for (const enemy of enemies.values()) {
+      if (!enemy.dead) count++;
+    }
+    return count;
+  }
+
+  function spawnSoldier(dropX, dropZ, { hpMultiplier = 1, ignoreCap = false, fromWater = false } = {}) {
+    if (!ignoreCap && countByKind('soldier') >= STEP3_SPAWN_CONFIG.maxActiveSoldiers) return null;
 
     const cfg = ENEMIES.rifle_soldier;
     const id = nextId++;
@@ -270,7 +283,10 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
 
     const startX = clampXToTurretArc(dropX, dropZ, cfg.yawSafetyFactor);
     const startZ = dropZ;
-    const startY = Math.max(0, beach.getGroundHeight(startX, startZ));
+    const rawGroundY = beach.getGroundHeight(startX, startZ);
+    const startY = fromWater
+      ? Math.max(cfg.wadeMaxDepth, rawGroundY)
+      : Math.max(0, rawGroundY);
 
     // Pick a firing line position guaranteed inside the gun's yaw & pitch limits
     const targetZ = randomRange(cfg.stopZMin, cfg.stopZMax);
@@ -281,6 +297,8 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
       cfg.maxTargetX,
     );
 
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
     model.root.position.set(startX, startY, startZ);
     enemyGroup.add(model.root);
 
@@ -288,13 +306,15 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
       id,
       kind: 'soldier',
       hitType: 'enemy',
-      hp: cfg.health,
-      maxHp: cfg.health,
+      hp: scaledHp,
+      maxHp: scaledHp,
       dead: false,
       rewardPaid: false,
       state: 'walking',
       stateTimer: 0,
       walkPhase: Math.random() * Math.PI * 2,
+      wadeWakeTimer: Math.random() * cfg.wadeWakeInterval,
+      fromWater,
       targetX,
       targetZ,
       fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
@@ -307,22 +327,23 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
     return entity;
   }
 
-  function spawnSpeedboat() {
-    if (countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) return null;
+  function spawnSpeedboat({ hpMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
+    if (!ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) return null;
 
     const cfg = ENEMIES.speedboat;
     const id = nextId++;
     const model = createSpeedboatModel(cfg, id);
 
     const lanes = STEP3_SPAWN_CONFIG.presetLanes;
-    const laneX = lanes[laneIndex % lanes.length];
-    laneIndex += 1;
+    const chosenLane = laneX !== null ? laneX : lanes[laneIndex++ % lanes.length];
 
     const startX = clampXToTurretArc(
-      laneX,
+      chosenLane,
       cfg.shoreStopZ,
       ENEMIES.rifle_soldier.yawSafetyFactor,
     );
+
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
 
     model.root.position.set(startX, 0, cfg.spawnZ);
     enemyGroup.add(model.root);
@@ -331,8 +352,9 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
       id,
       kind: 'boat',
       hitType: 'enemyBoat',
-      hp: cfg.health,
-      maxHp: cfg.health,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      hpMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'approaching',
@@ -350,6 +372,25 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
 
     enemies.set(id, entity);
     return entity;
+  }
+
+  function spawnEnemy(typeId, { hpMultiplier = 1, laneX = null } = {}) {
+    if (typeId === 'rifle_soldier') {
+      const sCfg = ENEMIES.rifle_soldier;
+      const chosenLane =
+        laneX !== null
+          ? laneX
+          : STEP3_SPAWN_CONFIG.presetLanes[laneIndex++ % STEP3_SPAWN_CONFIG.presetLanes.length];
+      return spawnSoldier(chosenLane + randomRange(-1.8, 1.8), sCfg.wadeSpawnZ, {
+        hpMultiplier,
+        ignoreCap: true,
+        fromWater: true,
+      });
+    }
+    if (typeId === 'speedboat') {
+      return spawnSpeedboat({ hpMultiplier, laneX, ignoreCap: true });
+    }
+    return null;
   }
 
   function removeEnemyMesh(enemy) {
@@ -455,8 +496,20 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
         enemy.model.rightLegPivot.rotation.x = -swing;
       }
 
-      const groundY = Math.max(0, beach.getGroundHeight(root.position.x, root.position.z));
+      const rawGroundY = beach.getGroundHeight(root.position.x, root.position.z);
+      const groundY = enemy.fromWater
+        ? Math.max(cfg.wadeMaxDepth, rawGroundY)
+        : Math.max(0, rawGroundY);
       root.position.y = groundY;
+
+      // Subtle wake ripple while wading through shallow water
+      if (groundY < 0.04) {
+        enemy.wadeWakeTimer -= dt;
+        if (enemy.wadeWakeTimer <= 0) {
+          enemy.wadeWakeTimer = cfg.wadeWakeInterval;
+          projectiles.spawnWake(root.position.x, root.position.z);
+        }
+      }
     } else if (enemy.state === 'shooting') {
       const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
       root.rotation.y = Math.atan2(bx - root.position.x, bz - root.position.z);
@@ -527,7 +580,11 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
           enemy.dropTimer = cfg.dropInterval;
           const idx = cfg.dropCount - enemy.dropsRemaining;
           const offset = (idx - (cfg.dropCount - 1) / 2) * (ENEMIES.rifle_soldier.dropLateralSpread / (cfg.dropCount - 1));
-          spawnSoldier(root.position.x + offset, cfg.dropSpawnZ);
+          spawnSoldier(root.position.x + offset, cfg.dropSpawnZ, {
+            hpMultiplier: enemy.hpMultiplier || 1,
+            ignoreCap: true,
+            fromWater: false,
+          });
           enemy.dropsRemaining -= 1;
         }
       } else {
@@ -605,8 +662,11 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
     update,
     damageEnemy,
     getHitMeshes,
+    canSpawn,
+    spawnEnemy,
     spawnSpeedboat,
     spawnSoldier,
+    getAliveCount,
     reset,
     getActiveCounts,
   };
