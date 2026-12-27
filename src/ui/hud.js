@@ -151,15 +151,18 @@ export function createHud({ onRestart, onStartEarly } = {}) {
   const activePopups = [];
   const tempWorld = new THREE.Vector3();
 
+  const LARGE_POPUP_KINDS = new Set(['boat', 'landing_craft', 'jeep', 'tank', 'helicopter']);
+
   function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
     const pCfg = ECONOMY_CONFIG.popup;
+    const isLarge = LARGE_POPUP_KINDS.has(kind);
     const el = document.createElement('div');
-    el.className = kind === 'boat' ? 'money-popup is-boat' : 'money-popup';
+    el.className = isLarge ? 'money-popup is-boat' : 'money-popup';
     el.textContent = `+${ECONOMY_CONFIG.currencySymbol}${amount}`;
     popupLayer.appendChild(el);
 
     const startPos = worldPosition.clone();
-    startPos.y += kind === 'boat' ? pCfg.boatOffsetY : pCfg.soldierOffsetY;
+    startPos.y += isLarge ? pCfg.boatOffsetY : pCfg.soldierOffsetY;
 
     activePopups.push({
       el,

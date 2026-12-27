@@ -5,7 +5,7 @@
 - [x] Step 3: Soldiers and speedboats (step-03.md)
 - [x] Step 4: Money and HUD (step-04.md)
 - [x] Step 5: Waves (step-05.md)
-- [ ] Step 6: Shop and loadout (step-06.md)
+- [x] Step 6: Shop and loadout (step-06.md)
 - [ ] Step 7: More enemies (step-07.md)
 - [ ] Step 8: Warships (step-08.md)
 - [ ] Step 9: Aircraft (step-09.md)

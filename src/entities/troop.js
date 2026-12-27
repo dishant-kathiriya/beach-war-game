@@ -392,7 +392,8 @@ export function createTroopManager({ scene, enemies, projectiles }) {
       }
 
       if (enemies && enemies.damageEnemy) {
-        enemies.damageEnemy(target.id, troop.cfg.damage, targetPos);
+        const damageType = troop.cfg.id === 'rocket_soldier' ? 'rocket' : 'bullet';
+        enemies.damageEnemy(target.id, troop.cfg.damage, targetPos, { damageType });
       }
     }
 

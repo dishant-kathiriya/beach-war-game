@@ -77,6 +77,17 @@ export function createWaveSystem({
       }
     }
 
+    // Guarantee at least one of any enemy unlocking on this exact wave so players always see it
+    for (const item of available) {
+      const info = WAVE_ENEMY_COSTS[item.typeId];
+      if (info && info.firstWave === waveNumber && item.typeId !== 'rifle_soldier' && item.typeId !== 'speedboat') {
+        if (remaining >= item.cost) {
+          queue.push(item.typeId);
+          remaining -= item.cost;
+        }
+      }
+    }
+
     const cheapest = Math.min(...available.map((item) => item.cost));
     let safety = 0;
     while (remaining >= cheapest && safety < 200) {
@@ -138,6 +149,13 @@ export function createWaveSystem({
   function startNextWaveEarly() {
     if (phase !== 'break') return false;
     startWave(wave + 1);
+    return true;
+  }
+
+  function forceClearWave() {
+    if (phase !== 'fighting') return false;
+    spawnQueue = [];
+    clearCurrentWave();
     return true;
   }
 
@@ -215,6 +233,7 @@ export function createWaveSystem({
     update,
     startWave,
     startNextWaveEarly,
+    forceClearWave,
     buildSpawnQueue,
     reset,
     getState,

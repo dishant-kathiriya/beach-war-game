@@ -64,17 +64,25 @@ function clampXToTurretArc(x, z, safetyFactor, maxCap) {
   return THREE.MathUtils.clamp(x, -limit, limit);
 }
 
+function makeHitbox(cfg, enemyId, enemyType) {
+  const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
+  const hitbox = new THREE.Mesh(new THREE.BoxGeometry(...cfg.hitboxSize), hitboxMat);
+  hitbox.position.y = cfg.hitboxCenterY;
+  hitbox.userData.enemyId = enemyId;
+  hitbox.userData.enemyType = enemyType;
+  return hitbox;
+}
+
 function createSoldierModel(cfg, enemyId) {
   const root = new THREE.Group();
   root.name = `RifleSoldier_${enemyId}`;
   const c = cfg.colors;
   const flashMaterials = [];
-
-  function makeMat(color, roughness = 0.85, metalness = 0.08) {
+  const makeMat = (color, roughness = 0.85, metalness = 0.08) => {
     const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
     flashMaterials.push(mat);
     return mat;
-  }
+  };
 
   const uniformMat = makeMat(c.uniform);
   const helmetMat = makeMat(c.helmet, 0.72, 0.22);
@@ -82,7 +90,6 @@ function createSoldierModel(cfg, enemyId) {
   const bootsMat = makeMat(c.boots, 0.9, 0.05);
   const rifleMat = makeMat(c.rifle, 0.48, 0.62);
 
-  // Legs with hip pivots for walk animation
   const leftLegPivot = new THREE.Group();
   leftLegPivot.position.set(-0.14, 0.78, 0);
   const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.68, 0.18), uniformMat);
@@ -105,14 +112,12 @@ function createSoldierModel(cfg, enemyId) {
   rightLegPivot.add(rightBoot);
   root.add(rightLegPivot);
 
-  // Torso
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.26), uniformMat);
   torso.position.y = 1.09;
   torso.castShadow = true;
   torso.receiveShadow = true;
   root.add(torso);
 
-  // Arms + Rifle (aimed forward along +Z toward bunker)
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.15, 0.42), uniformMat);
   rightArm.position.set(0.26, 1.2, 0.18);
   root.add(rightArm);
@@ -127,7 +132,6 @@ function createSoldierModel(cfg, enemyId) {
   rifle.castShadow = true;
   root.add(rifle);
 
-  // Head + Helmet
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), skinMat);
   head.position.y = 1.54;
   head.castShadow = true;
@@ -138,29 +142,78 @@ function createSoldierModel(cfg, enemyId) {
   helmet.castShadow = true;
   root.add(helmet);
 
-  // Invisible generous raycast hitbox
-  const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
-  const hitbox = new THREE.Mesh(new THREE.BoxGeometry(...cfg.hitboxSize), hitboxMat);
-  hitbox.position.y = cfg.hitboxCenterY;
-  hitbox.userData.enemyId = enemyId;
-  hitbox.userData.enemyType = 'enemy';
+  const hitbox = makeHitbox(cfg, enemyId, 'enemy');
   root.add(hitbox);
 
-  const healthBar = createHealthBar(
-    cfg.healthBarWidth,
-    cfg.healthBarHeight,
-    cfg.healthBarOffsetY,
-  );
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
   root.add(healthBar.group);
 
-  return {
-    root,
-    hitbox,
-    leftLegPivot,
-    rightLegPivot,
-    healthBar,
-    flashMaterials,
+  return { root, hitbox, leftLegPivot, rightLegPivot, healthBar, flashMaterials };
+}
+
+function createHeavyGunnerModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `HeavyGunner_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.72, metalness = 0.25) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
   };
+
+  const armourMat = makeMat(c.armour);
+  const helmetMat = makeMat(c.helmet, 0.55, 0.45);
+  const visorMat = makeMat(c.visor, 0.35, 0.65);
+  const packMat = makeMat(c.pack, 0.85, 0.08);
+  const gunMat = makeMat(c.gun, 0.42, 0.7);
+
+  const leftLegPivot = new THREE.Group();
+  leftLegPivot.position.set(-0.2, 0.82, 0);
+  const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), armourMat);
+  leftLeg.position.y = -0.39;
+  leftLeg.castShadow = true;
+  leftLegPivot.add(leftLeg);
+  root.add(leftLegPivot);
+
+  const rightLegPivot = new THREE.Group();
+  rightLegPivot.position.set(0.2, 0.82, 0);
+  const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.78, 0.26), armourMat);
+  rightLeg.position.y = -0.39;
+  rightLeg.castShadow = true;
+  rightLegPivot.add(rightLeg);
+  root.add(rightLegPivot);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.78, 0.46), armourMat);
+  torso.position.y = 1.22;
+  torso.castShadow = true;
+  root.add(torso);
+
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.64, 0.3), packMat);
+  pack.position.set(0, 1.26, -0.34);
+  root.add(pack);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 0.42), helmetMat);
+  head.position.y = 1.78;
+  head.castShadow = true;
+  root.add(head);
+
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.08), visorMat);
+  visor.position.set(0, 1.78, 0.22);
+  root.add(visor);
+
+  const mg = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 1.18), gunMat);
+  mg.position.set(0.36, 1.12, 0.56);
+  mg.castShadow = true;
+  root.add(mg);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemy');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, leftLegPivot, rightLegPivot, healthBar, flashMaterials };
 }
 
 function createSpeedboatModel(cfg, enemyId) {
@@ -168,12 +221,11 @@ function createSpeedboatModel(cfg, enemyId) {
   root.name = `Speedboat_${enemyId}`;
   const c = cfg.colors;
   const flashMaterials = [];
-
-  function makeMat(color, roughness = 0.65, metalness = 0.25) {
+  const makeMat = (color, roughness = 0.65, metalness = 0.25) => {
     const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
     flashMaterials.push(mat);
     return mat;
-  }
+  };
 
   const hullMat = makeMat(c.hull, 0.55, 0.35);
   const deckMat = makeMat(c.deck, 0.72, 0.2);
@@ -182,14 +234,12 @@ function createSpeedboatModel(cfg, enemyId) {
   const windowMat = makeMat(c.window, 0.2, 0.65);
   const motorMat = makeMat(c.motor, 0.45, 0.65);
 
-  // Main hull facing +Z toward the beach
   const hull = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.78, 4.4), hullMat);
   hull.position.set(0, 0.36, -0.2);
   hull.castShadow = true;
   hull.receiveShadow = true;
   root.add(hull);
 
-  // Angled bow wedge
   const bow = new THREE.Mesh(new THREE.ConeGeometry(1.78, 1.9, 4), hullMat);
   bow.rotation.x = Math.PI / 2;
   bow.rotation.z = Math.PI / 4;
@@ -198,12 +248,10 @@ function createSpeedboatModel(cfg, enemyId) {
   bow.castShadow = true;
   root.add(bow);
 
-  // High-contrast accent stripe for silhouette readability
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.58, 0.16, 4.2), stripeMat);
   stripe.position.set(0, 0.54, -0.2);
   root.add(stripe);
 
-  // Deck + Cabin + Windshield
   const deck = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.18, 3.8), deckMat);
   deck.position.set(0, 0.78, -0.2);
   deck.receiveShadow = true;
@@ -219,28 +267,275 @@ function createSpeedboatModel(cfg, enemyId) {
   windshield.rotation.x = -0.25;
   root.add(windshield);
 
-  // Outboard motor block
   const motor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.8, 0.55), motorMat);
   motor.position.set(0, 0.55, -2.55);
   motor.castShadow = true;
   root.add(motor);
 
-  // Invisible generous raycast hitbox
-  const hitboxMat = new THREE.MeshBasicMaterial({ visible: false });
-  const hitbox = new THREE.Mesh(new THREE.BoxGeometry(...cfg.hitboxSize), hitboxMat);
-  hitbox.position.y = cfg.hitboxCenterY;
-  hitbox.userData.enemyId = enemyId;
-  hitbox.userData.enemyType = 'enemyBoat';
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
   root.add(hitbox);
 
-  const healthBar = createHealthBar(
-    cfg.healthBarWidth,
-    cfg.healthBarHeight,
-    cfg.healthBarOffsetY,
-  );
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
   root.add(healthBar.group);
 
   return { root, hitbox, healthBar, flashMaterials };
+}
+
+function createLandingCraftModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `LandingCraft_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.72, metalness = 0.35) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const hullMat = makeMat(c.hull);
+  const innerMat = makeMat(c.interior, 0.85, 0.25);
+  const rampMat = makeMat(c.ramp);
+  const cabinMat = makeMat(c.cabin);
+  const stripeMat = makeMat(c.stripe, 0.6, 0.2);
+
+  const floor = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.65, 8.8), hullMat);
+  floor.position.set(0, 0.32, -0.2);
+  floor.castShadow = true;
+  floor.receiveShadow = true;
+  root.add(floor);
+
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.45, 8.4), hullMat);
+    wall.position.set(side * 2.15, 1.05, -0.2);
+    wall.castShadow = true;
+    root.add(wall);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.2, 8.2), stripeMat);
+    stripe.position.set(side * 2.15, 1.38, -0.2);
+    root.add(stripe);
+  }
+
+  const cargoBay = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.2, 6.2), innerMat);
+  cargoBay.position.set(0, 0.68, 0.4);
+  root.add(cargoBay);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(4.1, 1.85, 2.2), cabinMat);
+  cabin.position.set(0, 1.5, -3.1);
+  cabin.castShadow = true;
+  root.add(cabin);
+
+  // Pivoted front ramp lowers during drop phase
+  const rampPivot = new THREE.Group();
+  rampPivot.position.set(0, 0.55, 4.15);
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(3.9, 1.55, 0.24), rampMat);
+  ramp.position.set(0, 0.72, 0);
+  ramp.castShadow = true;
+  rampPivot.add(ramp);
+  root.add(rampPivot);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, rampPivot, healthBar, flashMaterials };
+}
+
+function createJeepModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `Jeep_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.72, metalness = 0.28) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const bodyMat = makeMat(c.body);
+  const trimMat = makeMat(c.trim, 0.8, 0.2);
+  const wheelMat = makeMat(c.wheel, 0.92, 0.08);
+  const glassMat = makeMat(c.glass, 0.22, 0.6);
+  const gunMat = makeMat(c.gun, 0.45, 0.7);
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.78, 3.8), bodyMat);
+  chassis.position.set(0, 0.78, 0);
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  root.add(chassis);
+
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.36, 1.4), trimMat);
+  hood.position.set(0, 1.18, 1.05);
+  hood.castShadow = true;
+  root.add(hood);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.68, 0.14), glassMat);
+  windshield.position.set(0, 1.48, 0.35);
+  windshield.rotation.x = -0.18;
+  root.add(windshield);
+
+  // Rear mounted machine gun
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.7, 8), gunMat);
+  post.position.set(0, 1.48, -0.75);
+  root.add(post);
+
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 1.15), gunMat);
+  gun.position.set(0, 1.84, -0.4);
+  gun.castShadow = true;
+  root.add(gun);
+
+  const wheels = [];
+  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 12);
+  wheelGeo.rotateZ(Math.PI / 2);
+  for (const [wx, wz] of [[-1.08, 1.2], [1.08, 1.2], [-1.08, -1.2], [1.08, -1.2]]) {
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+    wheel.position.set(wx, 0.42, wz);
+    wheel.castShadow = true;
+    root.add(wheel);
+    wheels.push(wheel);
+  }
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, wheels, healthBar, flashMaterials };
+}
+
+function createTankModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `Tank_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.76, metalness = 0.35) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const hullMat = makeMat(c.hull);
+  const turretMat = makeMat(c.turret);
+  const treadMat = makeMat(c.treads, 0.9, 0.18);
+  const barrelMat = makeMat(c.barrel, 0.48, 0.65);
+  const accentMat = makeMat(c.accent, 0.62, 0.2);
+
+  for (const side of [-1, 1]) {
+    const tread = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.92, 5.2), treadMat);
+    tread.position.set(side * 1.4, 0.46, 0);
+    tread.castShadow = true;
+    tread.receiveShadow = true;
+    root.add(tread);
+  }
+
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.88, 4.9), hullMat);
+  hull.position.set(0, 0.92, 0);
+  hull.castShadow = true;
+  hull.receiveShadow = true;
+  root.add(hull);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.66, 0.16, 4.6), accentMat);
+  stripe.position.set(0, 1.15, 0);
+  root.add(stripe);
+
+  const turretPivot = new THREE.Group();
+  turretPivot.position.set(0, 1.72, -0.2);
+  const turret = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.82, 2.35), turretMat);
+  turret.castShadow = true;
+  turretPivot.add(turret);
+
+  const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 3.1, 10), barrelMat);
+  cannon.rotation.x = Math.PI / 2;
+  cannon.position.set(0, 0.05, 2.35);
+  cannon.castShadow = true;
+  turretPivot.add(cannon);
+  root.add(turretPivot);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, turretPivot, healthBar, flashMaterials };
+}
+
+function createHelicopterModel(cfg, enemyId) {
+  const root = new THREE.Group();
+  root.name = `Helicopter_${enemyId}`;
+  const c = cfg.colors;
+  const flashMaterials = [];
+  const makeMat = (color, roughness = 0.55, metalness = 0.35) => {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    flashMaterials.push(mat);
+    return mat;
+  };
+
+  const bodyMat = makeMat(c.fuselage);
+  const bellyMat = makeMat(c.belly);
+  const glassMat = makeMat(c.glass, 0.18, 0.65);
+  const rotorMat = makeMat(c.rotor, 0.4, 0.7);
+  const stripeMat = makeMat(c.stripe, 0.55, 0.25);
+
+  const fuselage = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.45, 3.6), bodyMat);
+  fuselage.castShadow = true;
+  root.add(fuselage);
+
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 3.2), bellyMat);
+  belly.position.y = -0.7;
+  root.add(belly);
+
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.88, 1.1), glassMat);
+  canopy.position.set(0, 0.18, 1.65);
+  canopy.rotation.x = 0.25;
+  root.add(canopy);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.22, 2.8), stripeMat);
+  stripe.position.set(0, 0.1, -0.2);
+  root.add(stripe);
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.48, 3.2), bodyMat);
+  tail.position.set(0, 0.25, -3.2);
+  tail.castShadow = true;
+  root.add(tail);
+
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.15, 0.8), stripeMat);
+  fin.position.set(0, 0.65, -4.65);
+  root.add(fin);
+
+  for (const side of [-1, 1]) {
+    const skid = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 3.2), rotorMat);
+    skid.position.set(side * 0.95, -1.18, 0.1);
+    root.add(skid);
+  }
+
+  // Main rotor spinning around Y
+  const mainRotor = new THREE.Group();
+  mainRotor.position.set(0, 1.05, 0);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.5, 8), rotorMat);
+  mast.position.y = -0.2;
+  mainRotor.add(mast);
+  const bladeA = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.08, 0.28), rotorMat);
+  const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 6.2), rotorMat);
+  mainRotor.add(bladeA, bladeB);
+  root.add(mainRotor);
+
+  // Tail rotor spinning around X
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.32, 0.72, -4.7);
+  const tb = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 0.16), rotorMat);
+  tailRotor.add(tb);
+  root.add(tailRotor);
+
+  const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+  root.add(hitbox);
+
+  const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+  root.add(healthBar.group);
+
+  return { root, hitbox, mainRotor, tailRotor, healthBar, flashMaterials };
 }
 
 export function createEnemyManager({
@@ -256,7 +551,15 @@ export function createEnemyManager({
   scene.add(enemyGroup);
 
   const enemies = new Map();
-  const IMPLEMENTED_TYPES = new Set(['rifle_soldier', 'speedboat']);
+  const IMPLEMENTED_TYPES = new Set([
+    'rifle_soldier',
+    'speedboat',
+    'heavy_gunner',
+    'jeep',
+    'landing_craft',
+    'tank',
+    'helicopter',
+  ]);
   let nextId = 1;
   let spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
   let laneIndex = 0;
@@ -281,21 +584,23 @@ export function createEnemyManager({
     return count;
   }
 
-  function spawnSoldier(dropX, dropZ, { hpMultiplier = 1, ignoreCap = false, fromWater = false } = {}) {
-    if (!ignoreCap && countByKind('soldier') >= STEP3_SPAWN_CONFIG.maxActiveSoldiers) return null;
+  function spawnFootUnit(typeId, dropX, dropZ, { hpMultiplier = 1, ignoreCap = false, fromWater = false } = {}) {
+    if (typeId === 'rifle_soldier' && !ignoreCap && countByKind('soldier') >= STEP3_SPAWN_CONFIG.maxActiveSoldiers) {
+      return null;
+    }
 
-    const cfg = ENEMIES.rifle_soldier;
+    const cfg = ENEMIES[typeId];
     const id = nextId++;
-    const model = createSoldierModel(cfg, id);
+    const model = typeId === 'heavy_gunner'
+      ? createHeavyGunnerModel(cfg, id)
+      : createSoldierModel(cfg, id);
 
     const startX = clampXToTurretArc(dropX, dropZ, cfg.yawSafetyFactor);
-    const startZ = dropZ;
-    const rawGroundY = beach.getGroundHeight(startX, startZ);
+    const rawGroundY = beach.getGroundHeight(startX, dropZ);
     const startY = fromWater
       ? Math.max(cfg.wadeMaxDepth, rawGroundY)
       : Math.max(0, rawGroundY);
 
-    // Pick a firing line position guaranteed inside the gun's yaw & pitch limits
     const targetZ = randomRange(cfg.stopZMin, cfg.stopZMax);
     const targetX = clampXToTurretArc(
       startX + randomRange(-2.4, 2.4),
@@ -305,13 +610,13 @@ export function createEnemyManager({
     );
 
     const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
-
-    model.root.position.set(startX, startY, startZ);
+    model.root.position.set(startX, startY, dropZ);
     enemyGroup.add(model.root);
 
     const entity = {
       id,
-      kind: 'soldier',
+      typeId,
+      kind: typeId === 'heavy_gunner' ? 'heavy_gunner' : 'soldier',
       hitType: 'enemy',
       hp: scaledHp,
       maxHp: scaledHp,
@@ -334,22 +639,24 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnSpeedboat({ hpMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
-    if (!ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) return null;
+  function spawnSoldier(dropX, dropZ, opts) {
+    return spawnFootUnit('rifle_soldier', dropX, dropZ, opts);
+  }
 
-    const cfg = ENEMIES.speedboat;
+  function spawnVessel(typeId, { hpMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
+    if (typeId === 'speedboat' && !ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) {
+      return null;
+    }
+
+    const cfg = ENEMIES[typeId];
     const id = nextId++;
-    const model = createSpeedboatModel(cfg, id);
+    const model = typeId === 'landing_craft'
+      ? createLandingCraftModel(cfg, id)
+      : createSpeedboatModel(cfg, id);
 
     const lanes = STEP3_SPAWN_CONFIG.presetLanes;
     const chosenLane = laneX !== null ? laneX : lanes[laneIndex++ % lanes.length];
-
-    const startX = clampXToTurretArc(
-      chosenLane,
-      cfg.shoreStopZ,
-      ENEMIES.rifle_soldier.yawSafetyFactor,
-    );
-
+    const startX = clampXToTurretArc(chosenLane, cfg.shoreStopZ, ENEMIES.rifle_soldier.yawSafetyFactor);
     const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
 
     model.root.position.set(startX, 0, cfg.spawnZ);
@@ -357,7 +664,8 @@ export function createEnemyManager({
 
     const entity = {
       id,
-      kind: 'boat',
+      typeId,
+      kind: typeId === 'landing_craft' ? 'landing_craft' : 'boat',
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
@@ -370,7 +678,6 @@ export function createEnemyManager({
       waitTimer: cfg.dropWaitAfter,
       wakeTimer: 0,
       sinkTimer: 0,
-      laneX: startX,
       bobPhase: Math.random() * Math.PI * 2,
       flashTimer: 0,
       cfg,
@@ -381,21 +688,110 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnEnemy(typeId, { hpMultiplier = 1, laneX = null } = {}) {
-    if (typeId === 'rifle_soldier') {
-      const sCfg = ENEMIES.rifle_soldier;
-      const chosenLane =
-        laneX !== null
-          ? laneX
-          : STEP3_SPAWN_CONFIG.presetLanes[laneIndex++ % STEP3_SPAWN_CONFIG.presetLanes.length];
-      return spawnSoldier(chosenLane + randomRange(-1.8, 1.8), sCfg.wadeSpawnZ, {
-        hpMultiplier,
+  function spawnSpeedboat(opts) {
+    return spawnVessel('speedboat', opts);
+  }
+
+  function spawnGroundVehicle(typeId, { hpMultiplier = 1, laneX = null } = {}) {
+    const cfg = ENEMIES[typeId];
+    const id = nextId++;
+    const model = typeId === 'tank'
+      ? createTankModel(cfg, id)
+      : createJeepModel(cfg, id);
+
+    const side = laneX !== null && laneX !== 0 ? Math.sign(laneX) : (Math.random() < 0.5 ? -1 : 1);
+    const startX = side * cfg.entryX;
+    const startZ = cfg.entryZ;
+    const startY = Math.max(0, beach.getGroundHeight(startX, startZ));
+
+    const targetZ = randomRange(cfg.stopZMin, cfg.stopZMax);
+    const desiredX = laneX !== null ? laneX : side * randomRange(2.5, cfg.maxTargetX);
+    const targetX = clampXToTurretArc(desiredX, targetZ, cfg.yawSafetyFactor, cfg.maxTargetX);
+
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+    model.root.position.set(startX, startY, startZ);
+    enemyGroup.add(model.root);
+
+    const entity = {
+      id,
+      typeId,
+      kind: typeId,
+      hitType: 'enemyBoat',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dead: false,
+      rewardPaid: false,
+      state: 'driving',
+      stateTimer: 0,
+      targetX,
+      targetZ,
+      fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
+      flashTimer: 0,
+      cfg,
+      model,
+    };
+
+    enemies.set(id, entity);
+    return entity;
+  }
+
+  function spawnHelicopter({ hpMultiplier = 1, laneX = null } = {}) {
+    const cfg = ENEMIES.helicopter;
+    const id = nextId++;
+    const model = createHelicopterModel(cfg, id);
+    const startX = laneX !== null ? THREE.MathUtils.clamp(laneX, cfg.strafeXMin, cfg.strafeXMax) : randomRange(cfg.strafeXMin, cfg.strafeXMax);
+    const targetZ = randomRange(cfg.strafeZMin, cfg.strafeZMax);
+    const targetY = randomRange(cfg.hoverYMin, cfg.hoverYMax);
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
+    model.root.position.set(startX, cfg.spawnY, cfg.spawnZ);
+    enemyGroup.add(model.root);
+
+    const entity = {
+      id,
+      typeId: 'helicopter',
+      kind: 'helicopter',
+      hitType: 'enemyBoat',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dead: false,
+      rewardPaid: false,
+      state: 'entering',
+      stateTimer: 0,
+      targetX: startX,
+      targetY,
+      targetZ,
+      hoverTimer: randomRange(cfg.hoverPauseMin, cfg.hoverPauseMax),
+      fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
+      flashTimer: 0,
+      cfg,
+      model,
+    };
+
+    enemies.set(id, entity);
+    return entity;
+  }
+
+  function spawnEnemy(typeId, opts = {}) {
+    if (typeId === 'rifle_soldier' || typeId === 'heavy_gunner') {
+      const sCfg = ENEMIES[typeId];
+      const chosenLane = opts.laneX !== undefined && opts.laneX !== null
+        ? opts.laneX
+        : STEP3_SPAWN_CONFIG.presetLanes[laneIndex++ % STEP3_SPAWN_CONFIG.presetLanes.length];
+      return spawnFootUnit(typeId, chosenLane + randomRange(-1.8, 1.8), sCfg.wadeSpawnZ, {
+        hpMultiplier: opts.hpMultiplier || 1,
         ignoreCap: true,
         fromWater: true,
       });
     }
-    if (typeId === 'speedboat') {
-      return spawnSpeedboat({ hpMultiplier, laneX, ignoreCap: true });
+    if (typeId === 'speedboat' || typeId === 'landing_craft') {
+      return spawnVessel(typeId, { ...opts, ignoreCap: true });
+    }
+    if (typeId === 'jeep' || typeId === 'tank') {
+      return spawnGroundVehicle(typeId, opts);
+    }
+    if (typeId === 'helicopter') {
+      return spawnHelicopter(opts);
     }
     return null;
   }
@@ -413,11 +809,18 @@ export function createEnemyManager({
     }
   }
 
-  function damageEnemy(enemyId, amount, hitPoint) {
+  function damageEnemy(enemyId, amount, hitPoint, { damageType = 'bullet' } = {}) {
     const enemy = enemies.get(enemyId);
     if (!enemy || enemy.dead) return false;
 
-    enemy.hp = Math.max(0, enemy.hp - amount);
+    let finalDamage = amount;
+    if (damageType === 'rocket' && enemy.cfg.rocketDamageMultiplier) {
+      finalDamage *= enemy.cfg.rocketDamageMultiplier;
+    } else if (damageType === 'airstrike' && enemy.cfg.airstrikeDamageMultiplier) {
+      finalDamage *= enemy.cfg.airstrikeDamageMultiplier;
+    }
+
+    enemy.hp = Math.max(0, enemy.hp - finalDamage);
     enemy.flashTimer = ENEMY_HIT_FX.hitFlashDuration;
     enemy.model.healthBar.setRatio(enemy.hp / enemy.maxHp);
 
@@ -428,7 +831,7 @@ export function createEnemyManager({
 
     if (enemy.hp <= 0) {
       enemy.dead = true;
-      enemy.state = enemy.kind === 'boat' ? 'sinking' : 'dying';
+      enemy.state = enemy.kind === 'boat' || enemy.kind === 'landing_craft' ? 'sinking' : 'dying';
       enemy.stateTimer = 0;
       enemy.model.healthBar.group.visible = false;
 
@@ -437,6 +840,7 @@ export function createEnemyManager({
         if (onEnemyKilled) {
           onEnemyKilled({
             id: enemy.id,
+            typeId: enemy.typeId,
             kind: enemy.kind,
             reward: enemy.cfg.reward,
             position: enemy.model.root.position.clone(),
@@ -454,17 +858,33 @@ export function createEnemyManager({
     return false;
   }
 
-  function getHitMeshes() {
-    const list = [];
-    for (const enemy of enemies.values()) {
-      if (!enemy.dead) {
-        list.push(enemy.model.hitbox);
-      }
+  function fireEnemyShot(root, startOffsetY, startForward, cfg) {
+    const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
+    const start = new THREE.Vector3(
+      root.position.x + Math.sin(root.rotation.y) * startForward,
+      root.position.y + startOffsetY,
+      root.position.z + Math.cos(root.rotation.y) * startForward,
+    );
+    const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
+    const end = troopHit
+      ? troopHit.position.clone()
+      : new THREE.Vector3(
+          bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
+          by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
+          bz,
+        );
+    projectiles.spawnEnemyTracer({
+      start,
+      end,
+      color: cfg.tracerColor,
+      speed: cfg.tracerSpeed,
+    });
+    if (!troopHit && onBaseDamage) {
+      onBaseDamage(cfg.attackDamage);
     }
-    return list;
   }
 
-  function updateSoldier(enemy, dt) {
+  function updateFootUnit(enemy, dt) {
     const root = enemy.model.root;
     const cfg = enemy.cfg;
 
@@ -509,7 +929,6 @@ export function createEnemyManager({
         : Math.max(0, rawGroundY);
       root.position.y = groundY;
 
-      // Subtle wake ripple while wading through shallow water
       if (groundY < 0.04) {
         enemy.wadeWakeTimer -= dt;
         if (enemy.wadeWakeTimer <= 0) {
@@ -518,48 +937,27 @@ export function createEnemyManager({
         }
       }
     } else if (enemy.state === 'shooting') {
-      const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
+      const [bx, , bz] = BASE_CONFIG.hitTargetPos;
       root.rotation.y = Math.atan2(bx - root.position.x, bz - root.position.z);
 
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown <= 0) {
         enemy.fireCooldown = cfg.fireInterval;
-        const start = new THREE.Vector3(
-          root.position.x + Math.sin(root.rotation.y) * 0.65,
-          root.position.y + 1.2,
-          root.position.z + Math.cos(root.rotation.y) * 0.65,
-        );
-        const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
-        const end = troopHit
-          ? troopHit.position.clone()
-          : new THREE.Vector3(
-              bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
-              by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
-              bz,
-            );
-        projectiles.spawnEnemyTracer({
-          start,
-          end,
-          color: cfg.tracerColor,
-          speed: cfg.tracerSpeed,
-        });
-        if (!troopHit && onBaseDamage) {
-          onBaseDamage(cfg.attackDamage);
-        }
+        fireEnemyShot(root, 1.2, 0.65, cfg);
       }
     }
   }
 
-  function updateBoat(enemy, dt, elapsed) {
+  function updateVessel(enemy, dt, elapsed) {
     const root = enemy.model.root;
     const cfg = enemy.cfg;
 
     if (enemy.dead) {
       enemy.sinkTimer += dt;
       const t = Math.min(1, enemy.sinkTimer / cfg.sinkDuration);
-      root.position.y = -t * 2.2;
-      root.rotation.z = t * 0.42;
-      root.rotation.x = -t * 0.25;
+      root.position.y = -t * 2.5;
+      root.rotation.z = t * 0.4;
+      root.rotation.x = -t * 0.22;
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -569,6 +967,11 @@ export function createEnemyManager({
 
     root.position.y = Math.sin(elapsed * cfg.bobSpeed + enemy.bobPhase) * cfg.bobAmp;
 
+    if (enemy.model.rampPivot) {
+      const desiredAngle = enemy.state === 'dropping' ? Math.PI * 0.48 : 0;
+      enemy.model.rampPivot.rotation.x += (desiredAngle - enemy.model.rampPivot.rotation.x) * Math.min(1, dt * 6);
+    }
+
     if (enemy.state === 'approaching') {
       root.position.z += cfg.approachSpeed * dt;
       root.rotation.y = 0;
@@ -576,7 +979,7 @@ export function createEnemyManager({
       enemy.wakeTimer -= dt;
       if (enemy.wakeTimer <= 0) {
         enemy.wakeTimer = cfg.wakeInterval;
-        projectiles.spawnWake(root.position.x, root.position.z - 2.6);
+        projectiles.spawnWake(root.position.x, root.position.z - (enemy.kind === 'landing_craft' ? 4.8 : 2.6));
       }
 
       if (root.position.z >= cfg.shoreStopZ) {
@@ -589,7 +992,10 @@ export function createEnemyManager({
         if (enemy.dropTimer <= 0) {
           enemy.dropTimer = cfg.dropInterval;
           const idx = cfg.dropCount - enemy.dropsRemaining;
-          const offset = (idx - (cfg.dropCount - 1) / 2) * (ENEMIES.rifle_soldier.dropLateralSpread / (cfg.dropCount - 1));
+          const spread = cfg.dropLateralSpread || ENEMIES.rifle_soldier.dropLateralSpread;
+          const offset = cfg.dropCount > 1
+            ? (idx - (cfg.dropCount - 1) / 2) * (spread / (cfg.dropCount - 1))
+            : 0;
           spawnSoldier(root.position.x + offset, cfg.dropSpawnZ, {
             hpMultiplier: enemy.hpMultiplier || 1,
             ignoreCap: true,
@@ -610,12 +1016,130 @@ export function createEnemyManager({
       enemy.wakeTimer -= dt;
       if (enemy.wakeTimer <= 0) {
         enemy.wakeTimer = cfg.wakeInterval;
-        projectiles.spawnWake(root.position.x, root.position.z + 2.6);
+        projectiles.spawnWake(root.position.x, root.position.z + (enemy.kind === 'landing_craft' ? 4.8 : 2.6));
       }
 
       if (root.position.z <= cfg.spawnZ) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
+      }
+    }
+  }
+
+  function updateGroundVehicle(enemy, dt) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+
+    if (enemy.dead) {
+      enemy.stateTimer += dt;
+      const t = Math.min(1, enemy.stateTimer / cfg.deathFadeDuration);
+      root.position.y -= dt * 0.45;
+      root.rotation.z = t * 0.18;
+      if (t >= 1) {
+        removeEnemyMesh(enemy);
+        enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    if (enemy.state === 'driving') {
+      const dx = enemy.targetX - root.position.x;
+      const dz = enemy.targetZ - root.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist <= 0.35) {
+        enemy.state = 'shooting';
+      } else {
+        const step = Math.min(dist, cfg.moveSpeed * dt);
+        const nx = dx / dist;
+        const nz = dz / dist;
+        root.position.x += nx * step;
+        root.position.z += nz * step;
+        root.rotation.y = Math.atan2(nx, nz);
+
+        if (enemy.model.wheels) {
+          for (const w of enemy.model.wheels) {
+            w.rotation.x += dt * cfg.wheelSpinSpeed;
+          }
+        }
+      }
+      root.position.y = Math.max(0, beach.getGroundHeight(root.position.x, root.position.z));
+    } else if (enemy.state === 'shooting') {
+      const [bx, , bz] = BASE_CONFIG.hitTargetPos;
+      const aimYaw = Math.atan2(bx - root.position.x, bz - root.position.z);
+      if (enemy.model.turretPivot) {
+        enemy.model.turretPivot.rotation.y = aimYaw - root.rotation.y;
+      } else {
+        root.rotation.y = aimYaw;
+      }
+
+      enemy.fireCooldown -= dt;
+      if (enemy.fireCooldown <= 0) {
+        enemy.fireCooldown = cfg.fireInterval;
+        const startY = enemy.kind === 'tank' ? 1.85 : 1.9;
+        const fwd = enemy.kind === 'tank' ? 2.4 : 1.2;
+        const prevY = root.rotation.y;
+        root.rotation.y = aimYaw;
+        fireEnemyShot(root, startY, fwd, cfg);
+        root.rotation.y = prevY;
+      }
+    }
+  }
+
+  function updateHelicopter(enemy, dt, elapsed) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+
+    if (enemy.model.mainRotor) {
+      enemy.model.mainRotor.rotation.y += dt * cfg.rotorSpeed;
+    }
+    if (enemy.model.tailRotor) {
+      enemy.model.tailRotor.rotation.x += dt * cfg.rotorSpeed * 1.4;
+    }
+
+    if (enemy.dead) {
+      enemy.stateTimer += dt;
+      const t = Math.min(1, enemy.stateTimer / cfg.crashDuration);
+      root.position.y -= dt * 8.5;
+      root.rotation.y += dt * 4.5;
+      root.rotation.z = t * 0.65;
+      if (t >= 1 || root.position.y < -1.5) {
+        removeEnemyMesh(enemy);
+        enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    const dx = enemy.targetX - root.position.x;
+    const dy = enemy.targetY - root.position.y;
+    const dz = enemy.targetZ - root.position.z;
+    const dist = Math.hypot(dx, dy, dz);
+
+    if (dist > 0.6) {
+      const step = Math.min(dist, cfg.moveSpeed * dt);
+      root.position.x += (dx / dist) * step;
+      root.position.y += (dy / dist) * step;
+      root.position.z += (dz / dist) * step;
+    } else {
+      enemy.state = 'hovering';
+      enemy.hoverTimer -= dt;
+      root.position.y = enemy.targetY + Math.sin(elapsed * 2.2 + enemy.id) * 0.25;
+      if (enemy.hoverTimer <= 0) {
+        enemy.hoverTimer = randomRange(cfg.hoverPauseMin, cfg.hoverPauseMax);
+        enemy.targetX = randomRange(cfg.strafeXMin, cfg.strafeXMax);
+        enemy.targetY = randomRange(cfg.hoverYMin, cfg.hoverYMax);
+        enemy.targetZ = randomRange(cfg.strafeZMin, cfg.strafeZMax);
+      }
+    }
+
+    const [bx, , bz] = BASE_CONFIG.hitTargetPos;
+    root.rotation.y = Math.atan2(bx - root.position.x, bz - root.position.z);
+
+    if (enemy.state === 'hovering' || root.position.z > -48) {
+      enemy.fireCooldown -= dt;
+      if (enemy.fireCooldown <= 0) {
+        enemy.fireCooldown = cfg.fireInterval;
+        fireEnemyShot(root, -0.35, 1.8, cfg);
       }
     }
   }
@@ -644,21 +1168,24 @@ export function createEnemyManager({
         enemy.model.healthBar.group.lookAt(camera.position);
       }
 
-      if (enemy.kind === 'soldier') {
-        updateSoldier(enemy, dt);
-      } else {
-        updateBoat(enemy, dt, elapsed);
+      if (enemy.kind === 'soldier' || enemy.kind === 'heavy_gunner') {
+        updateFootUnit(enemy, dt);
+      } else if (enemy.kind === 'boat' || enemy.kind === 'landing_craft') {
+        updateVessel(enemy, dt, elapsed);
+      } else if (enemy.kind === 'jeep' || enemy.kind === 'tank') {
+        updateGroundVehicle(enemy, dt);
+      } else if (enemy.kind === 'helicopter') {
+        updateHelicopter(enemy, dt, elapsed);
       }
     }
   }
 
-  function reset() {
+  function getHitMeshes() {
+    const list = [];
     for (const enemy of enemies.values()) {
-      removeEnemyMesh(enemy);
+      if (!enemy.dead) list.push(enemy.model.hitbox);
     }
-    enemies.clear();
-    spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
-    laneIndex = 0;
+    return list;
   }
 
   function getActiveEnemies() {
@@ -667,6 +1194,7 @@ export function createEnemyManager({
       if (enemy.dead) continue;
       list.push({
         id: enemy.id,
+        typeId: enemy.typeId,
         kind: enemy.kind,
         hp: enemy.hp,
         maxHp: enemy.maxHp,
@@ -677,10 +1205,25 @@ export function createEnemyManager({
     return list;
   }
 
+  function clearAll() {
+    for (const enemy of enemies.values()) {
+      removeEnemyMesh(enemy);
+    }
+    enemies.clear();
+  }
+
+  function reset() {
+    clearAll();
+    spawnTimer = STEP3_SPAWN_CONFIG.initialDelay;
+    laneIndex = 0;
+  }
+
   function getActiveCounts() {
     return {
-      boats: countByKind('boat'),
-      soldiers: countByKind('soldier'),
+      boats: countByKind('boat') + countByKind('landing_craft'),
+      soldiers: countByKind('soldier') + countByKind('heavy_gunner'),
+      vehicles: countByKind('jeep') + countByKind('tank'),
+      aircraft: countByKind('helicopter'),
     };
   }
 
@@ -694,6 +1237,7 @@ export function createEnemyManager({
     spawnSpeedboat,
     spawnSoldier,
     getAliveCount,
+    clearAll,
     reset,
     getActiveCounts,
   };

@@ -226,11 +226,21 @@ function init() {
     onStartEarly: startNextWave,
   });
 
-  // Dev-only test money key (stripped completely from production builds)
+  // Dev-only test keys (stripped completely from production builds)
   if (import.meta.env.DEV) {
     window.addEventListener('keydown', (event) => {
-      if (event.code === 'KeyM' && !event.repeat) {
+      if (event.repeat) return;
+      if (event.code === 'KeyM') {
         economy.awardBonus(DEV_TEST_MONEY);
+      } else if (event.code === 'KeyN') {
+        if (baseState.gameOver || waves.getState().victory) return;
+        const phase = waves.getState().phase;
+        if (phase === 'fighting') {
+          enemies.clearAll();
+          waves.forceClearWave();
+        } else if (phase === 'break') {
+          startNextWave();
+        }
       }
     });
   }
