@@ -10,6 +10,10 @@ const PRIORITY_VEHICLE_KINDS = new Set([
   'dogfighter',
   'fighter_jet',
   'helicopter',
+  'armed_warship',
+  'siege_tank',
+  'gunship',
+  'battleship',
 ]);
 
 function createTroopHealthBar(width = 0.85, height = 0.12, offsetY = 2.15) {
@@ -398,7 +402,8 @@ export function createTroopManager({ scene, enemies, projectiles }) {
           const isAir =
             target.kind === 'dogfighter' ||
             target.kind === 'fighter_jet' ||
-            target.kind === 'helicopter';
+            target.kind === 'helicopter' ||
+            target.kind === 'gunship';
           damageType = isAir ? 'anti_air' : 'rocket';
           if (isAir && troop.cfg.antiAirMultiplier) {
             multiplier = troop.cfg.antiAirMultiplier;

@@ -28,6 +28,17 @@ export function createHud({ onRestart, onStartEarly } = {}) {
       </div>
     </div>
 
+    <div class="boss-health-panel" id="hud-boss-panel" hidden>
+      <div class="boss-health-top">
+        <span class="boss-name" id="hud-boss-name">BOSS</span>
+        <span class="boss-turrets" id="hud-boss-turrets"></span>
+        <span class="boss-hp-value" id="hud-boss-hp">1500/1500</span>
+      </div>
+      <div class="boss-health-track">
+        <div class="boss-health-fill" id="hud-boss-fill"></div>
+      </div>
+    </div>
+
     <div class="wave-banner" id="hud-wave-banner" hidden></div>
     <div class="warning-banner" id="hud-warning-banner" hidden></div>
 
@@ -109,6 +120,11 @@ export function createHud({ onRestart, onStartEarly } = {}) {
   const basePanel = root.querySelector('#hud-base-panel');
   const baseFill = root.querySelector('#hud-base-fill');
   const baseValue = root.querySelector('#hud-base-value');
+  const bossPanel = root.querySelector('#hud-boss-panel');
+  const bossName = root.querySelector('#hud-boss-name');
+  const bossTurrets = root.querySelector('#hud-boss-turrets');
+  const bossHp = root.querySelector('#hud-boss-hp');
+  const bossFill = root.querySelector('#hud-boss-fill');
   const waveTitle = root.querySelector('#hud-wave-title');
   const waveSub = root.querySelector('#hud-wave-sub');
   const waveBanner = root.querySelector('#hud-wave-banner');
@@ -162,6 +178,10 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     'patrol_warship',
     'dogfighter',
     'fighter_jet',
+    'armed_warship',
+    'siege_tank',
+    'gunship',
+    'battleship',
   ]);
 
   function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
@@ -225,7 +245,7 @@ export function createHud({ onRestart, onStartEarly } = {}) {
     activePopups.length = 0;
   }
 
-  function update(state, baseState, economyState, waveState, warningState) {
+  function update(state, baseState, economyState, waveState, warningState, bossState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     const isVictory = Boolean(waveState && waveState.victory);
     const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
@@ -268,6 +288,27 @@ export function createHud({ onRestart, onStartEarly } = {}) {
       warningBanner.textContent = warningState.text;
     } else {
       warningBanner.hidden = true;
+    }
+
+    if (bossState && bossState.active && !isGameOver && !isVictory && !isBreak) {
+      bossPanel.hidden = false;
+      const hp = Math.max(0, Math.ceil(bossState.hp));
+      const maxHp = Math.max(1, bossState.maxHp);
+      const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
+      bossName.textContent = bossState.name.toUpperCase();
+      bossHp.textContent = `${hp}/${maxHp}`;
+      bossFill.style.width = `${pct}%`;
+
+      if (bossState.turretsTotal > 0) {
+        const pips = Array.from({ length: bossState.turretsTotal }, (_, i) =>
+          `<span class="boss-turret-pip${i < bossState.turretsAlive ? ' is-alive' : ''}"></span>`,
+        ).join('');
+        bossTurrets.innerHTML = `TURRETS ${pips}`;
+      } else {
+        bossTurrets.textContent = '';
+      }
+    } else {
+      bossPanel.hidden = true;
     }
 
     if (baseState) {

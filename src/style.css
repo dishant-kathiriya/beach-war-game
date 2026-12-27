@@ -168,6 +168,85 @@ body.is-victory canvas {
   display: none;
 }
 
+.boss-health-panel {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 86vw);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgba(24, 16, 20, 0.84);
+  border: 1px solid rgba(255, 110, 82, 0.65);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+  color: #ffe9d6;
+}
+
+.boss-health-panel[hidden] {
+  display: none;
+}
+
+.boss-health-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.boss-name {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #ff9c80;
+}
+
+.boss-turrets {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: rgba(255, 226, 173, 0.85);
+}
+
+.boss-turret-pip {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.boss-turret-pip.is-alive {
+  background: #ff9f43;
+  border-color: #ffe0a3;
+}
+
+.boss-hp-value {
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.boss-health-track {
+  width: 100%;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.boss-health-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff3b30, #ff7b3b, #ffd166);
+  transition: width 0.1s ease-out;
+}
+
 .break-card {
   position: fixed;
   top: 22%;

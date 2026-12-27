@@ -8,7 +8,7 @@
 - [x] Step 6: Shop and loadout (step-06.md)
 - [x] Step 7: More enemies (step-07.md)
 - [x] Step 8: Warships (step-08.md)
-- [ ] Step 9: Aircraft (step-09.md)
+- [x] Step 9: Aircraft (step-09.md)
 - [ ] Step 10: Boss waves (step-10.md)
 - [ ] Step 11: Air strike (step-11.md)
 - [ ] Step 12: Materials and environment (step-12.md)

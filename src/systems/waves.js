@@ -52,9 +52,7 @@ export function createWaveSystem({
     const queue = [];
 
     const bossId = BOSS_WAVES[waveNumber];
-    if (bossId && enemies.canSpawn && enemies.canSpawn(bossId)) {
-      queue.push(bossId);
-    }
+    const hasBoss = Boolean(bossId && enemies.canSpawn && enemies.canSpawn(bossId));
 
     const available = Object.entries(WAVE_ENEMY_COSTS)
       .filter(([typeId, info]) => {
@@ -65,7 +63,7 @@ export function createWaveSystem({
       .map(([typeId, info]) => ({ typeId, cost: info.cost }));
 
     if (available.length === 0) {
-      return queue;
+      return hasBoss ? [bossId] : queue;
     }
 
     // Guarantee at least one speedboat from wave 2 onward when available and affordable
@@ -99,7 +97,12 @@ export function createWaveSystem({
       remaining -= pick.cost;
     }
 
-    return shuffle(queue);
+    shuffle(queue);
+    // Always place the wave boss first so its entrance, warning, and health bar lead the wave
+    if (hasBoss) {
+      queue.unshift(bossId);
+    }
+    return queue;
   }
 
   function showBanner(text) {
@@ -115,10 +118,17 @@ export function createWaveSystem({
     spawnTimer = 0.55;
     breakTimeLeft = 0;
     const isBoss = Boolean(BOSS_WAVES[wave]);
-    const bossAvailable = isBoss && enemies.canSpawn && enemies.canSpawn(BOSS_WAVES[wave]);
+    const bossId = BOSS_WAVES[wave] || null;
+    const bossAvailable = isBoss && enemies.canSpawn && enemies.canSpawn(bossId);
     showBanner(bossAvailable ? `WAVE ${wave} · BOSS` : `WAVE ${wave}`);
     if (onWaveStart) {
-      onWaveStart({ wave, isBossWave: isBoss, bossAvailable, budget: getWaveBudget(wave) });
+      onWaveStart({
+        wave,
+        isBossWave: isBoss,
+        bossId: bossAvailable ? bossId : null,
+        bossAvailable,
+        budget: getWaveBudget(wave),
+      });
     }
   }
 

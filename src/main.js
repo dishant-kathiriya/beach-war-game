@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
-import { BASE_CONFIG } from './data/enemies.js';
+import { BASE_CONFIG, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
 import { SKINS, WEAPONS } from './data/weapons.js';
 import { createSky } from './world/sky.js';
@@ -130,6 +130,11 @@ function init() {
   const waves = createWaveSystem({
     enemies,
     economy,
+    onWaveStart({ bossId }) {
+      if (bossId && ENEMIES[bossId]) {
+        onAircraftWarning(`BOSS WARNING · ${ENEMIES[bossId].name.toUpperCase()}!`, 3.0);
+      }
+    },
   });
 
   function startNextWave() {
@@ -304,7 +309,14 @@ function init() {
     projectiles.update(dt);
     economy.update(dt);
     hud.updatePopups(dt, camera);
-    hud.update(combat.getState(), baseState, economy.getState(), waveState, warningState);
+    hud.update(
+      combat.getState(),
+      baseState,
+      economy.getState(),
+      waveState,
+      warningState,
+      enemies.getBossState(),
+    );
     shop.update({
       waveState,
       economyState: economy.getState(),

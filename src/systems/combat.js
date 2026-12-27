@@ -239,6 +239,7 @@ export function createCombatSystem({
     let hitType = 'sky';
     let hitNormal = null;
     let hitEnemyId = null;
+    let hitTurretIndex;
 
     if (hits.length > 0) {
       const hit = hits[0];
@@ -246,6 +247,7 @@ export function createCombatSystem({
       hitType = classifyHit(hit.object);
       if (hit.object.userData && hit.object.userData.enemyId !== undefined) {
         hitEnemyId = hit.object.userData.enemyId;
+        hitTurretIndex = hit.object.userData.turretIndex;
       }
       if (hit.face) {
         hitNormal = hit.face.normal
@@ -258,7 +260,10 @@ export function createCombatSystem({
     }
 
     if (hitEnemyId !== null && enemies) {
-      enemies.damageEnemy(hitEnemyId, weapon.damage, endPoint);
+      enemies.damageEnemy(hitEnemyId, weapon.damage, endPoint, {
+        damageType: 'bullet',
+        turretIndex: hitTurretIndex,
+      });
     }
 
     projectiles.spawnShot({
