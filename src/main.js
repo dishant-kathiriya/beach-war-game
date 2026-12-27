@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
 import { BASE_CONFIG } from './data/enemies.js';
-import { BASE_PURCHASES, DEV_TEST_MONEY } from './data/shop.js';
+import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
 import { SKINS, WEAPONS } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
@@ -11,6 +11,7 @@ import { createLights } from './world/lights.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
+import { createTroopManager } from './entities/troop.js';
 import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
 import { createLoadoutSystem } from './systems/loadout.js';
@@ -81,17 +82,28 @@ function init() {
   const economy = createEconomySystem();
   const loadout = createLoadoutSystem({ turret });
 
+  let troops = null;
+
   const enemies = createEnemyManager({
     scene,
     beach,
     projectiles,
     onBaseDamage,
+    onTroopShot(damage) {
+      if (!troops || troops.getOccupiedSlots() === 0) return null;
+      if (Math.random() < SHOP_CONFIG.strayEnemyShotChanceToTroop) {
+        return troops.damageRandomTroop(damage);
+      }
+      return null;
+    },
     onEnemyKilled({ id, kind, reward, position }) {
       if (economy.awardKill(id, reward)) {
         hud.spawnMoneyPopup(position, reward, kind);
       }
     },
   });
+
+  troops = createTroopManager({ scene, enemies, projectiles });
 
   const combat = createCombatSystem({
     camera,
@@ -152,6 +164,17 @@ function init() {
     return loadout.equipSkin(skinId);
   }
 
+  function buyTroop(typeId) {
+    const cfg = TROOP_TYPES[typeId];
+    if (!cfg || !troops.hasFreeSlot()) return false;
+    if (!economy.spend(cfg.price)) return false;
+    if (!troops.hireTroop(typeId)) {
+      economy.awardBonus(cfg.price);
+      return false;
+    }
+    return true;
+  }
+
   function buyRepair() {
     const cfg = BASE_PURCHASES.repair;
     if (baseState.health >= baseState.maxHealth) return false;
@@ -175,6 +198,7 @@ function init() {
     onBuyUpgrade: buyUpgrade,
     onBuySkin: buySkin,
     onEquipSkin: equipSkin,
+    onBuyTroop: buyTroop,
     onBuyRepair: buyRepair,
     onBuyArmour: buyArmour,
   });
@@ -188,6 +212,7 @@ function init() {
 
     economy.reset();
     loadout.reset();
+    troops.reset();
     enemies.reset();
     projectiles.reset();
     combat.reset();
@@ -244,6 +269,8 @@ function init() {
     const canCombatRun = !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting';
     combat.setEnabled(canCombatRun);
 
+    troops.update(dt, elapsed, { active: canCombatRun, camera });
+
     document.body.classList.toggle('is-break', isBreak);
     document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
 
@@ -257,6 +284,7 @@ function init() {
       economyState: economy.getState(),
       baseState,
       loadout,
+      troopState: troops.getState(),
       visible: isBreak,
     });
 

@@ -243,7 +243,14 @@ function createSpeedboatModel(cfg, enemyId) {
   return { root, hitbox, healthBar, flashMaterials };
 }
 
-export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, onEnemyKilled }) {
+export function createEnemyManager({
+  scene,
+  beach,
+  projectiles,
+  onBaseDamage,
+  onTroopShot,
+  onEnemyKilled,
+}) {
   const enemyGroup = new THREE.Group();
   enemyGroup.name = 'Enemies';
   scene.add(enemyGroup);
@@ -522,18 +529,21 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
           root.position.y + 1.2,
           root.position.z + Math.cos(root.rotation.y) * 0.65,
         );
-        const end = new THREE.Vector3(
-          bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
-          by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
-          bz,
-        );
+        const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
+        const end = troopHit
+          ? troopHit.position.clone()
+          : new THREE.Vector3(
+              bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
+              by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
+              bz,
+            );
         projectiles.spawnEnemyTracer({
           start,
           end,
           color: cfg.tracerColor,
           speed: cfg.tracerSpeed,
         });
-        if (onBaseDamage) {
+        if (!troopHit && onBaseDamage) {
           onBaseDamage(cfg.attackDamage);
         }
       }
@@ -651,6 +661,22 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
     laneIndex = 0;
   }
 
+  function getActiveEnemies() {
+    const list = [];
+    for (const enemy of enemies.values()) {
+      if (enemy.dead) continue;
+      list.push({
+        id: enemy.id,
+        kind: enemy.kind,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        position: enemy.model.root.position.clone(),
+        dead: false,
+      });
+    }
+    return list;
+  }
+
   function getActiveCounts() {
     return {
       boats: countByKind('boat'),
@@ -662,6 +688,7 @@ export function createEnemyManager({ scene, beach, projectiles, onBaseDamage, on
     update,
     damageEnemy,
     getHitMeshes,
+    getActiveEnemies,
     canSpawn,
     spawnEnemy,
     spawnSpeedboat,

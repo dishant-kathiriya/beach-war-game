@@ -1,5 +1,5 @@
 import { ECONOMY_CONFIG } from '../data/economy.js';
-import { BASE_PURCHASES } from '../data/shop.js';
+import { BASE_PURCHASES, TROOP_ORDER, TROOP_TYPES } from '../data/shop.js';
 import {
   SKINS,
   SKIN_ORDER,
@@ -15,6 +15,7 @@ export function createShopUI({
   onBuyUpgrade,
   onBuySkin,
   onEquipSkin,
+  onBuyTroop,
   onBuyRepair,
   onBuyArmour,
 } = {}) {
@@ -41,6 +42,7 @@ export function createShopUI({
       <div class="shop-tabs">
         <button type="button" class="shop-tab is-active" data-tab="weapons">Weapons</button>
         <button type="button" class="shop-tab" data-tab="upgrades">Upgrades &amp; Skins</button>
+        <button type="button" class="shop-tab" data-tab="troops">Troops</button>
         <button type="button" class="shop-tab" data-tab="base">Base</button>
       </div>
 
@@ -255,6 +257,64 @@ export function createShopUI({
     footerNoteEl.textContent = 'Hold right mouse button during waves to zoom with an upgraded Scope.';
   }
 
+  function renderTroops(money, troopState) {
+    const wrap = document.createElement('div');
+    wrap.className = 'shop-sections';
+
+    const header = document.createElement('div');
+    header.className = 'shop-section-title';
+    header.textContent = `Bunker Slots: ${troopState.occupied} / ${troopState.maxSlots} occupied`;
+    wrap.appendChild(header);
+
+    const grid = document.createElement('div');
+    grid.className = 'shop-grid';
+
+    const slotsFull = troopState.free <= 0;
+    for (const id of TROOP_ORDER) {
+      const t = TROOP_TYPES[id];
+      const countOfType = troopState.troops.filter((item) => item.typeId === id).length;
+      const canAfford = money >= t.price;
+
+      const statText = t.targetMode === 'heal'
+        ? `HP ${t.health} · +${t.healAmount} heal / ${t.healInterval}s`
+        : `HP ${t.health} · DMG ${t.damage} / ${t.fireInterval}s`;
+
+      const card = document.createElement('div');
+      card.className = 'shop-item';
+      card.innerHTML = `
+        <div class="shop-item-top">
+          <img src="${t.icon}" alt="" class="shop-item-icon" />
+          <div class="shop-item-title">${t.name}</div>
+          <span class="shop-item-stats">×${countOfType}</span>
+        </div>
+        <div class="shop-item-stats">${statText}</div>
+        <div class="shop-item-desc">${t.desc}</div>
+      `;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-btn';
+      if (slotsFull) {
+        btn.textContent = 'All slots full';
+        btn.disabled = true;
+      } else {
+        btn.textContent = `Hire · ${fmtMoney(t.price)}`;
+        btn.disabled = !canAfford;
+        btn.addEventListener('click', () => {
+          if (onBuyTroop) onBuyTroop(id);
+          lastRenderKey = '';
+        });
+      }
+
+      card.appendChild(btn);
+      grid.appendChild(card);
+    }
+
+    wrap.appendChild(grid);
+    bodyEl.replaceChildren(wrap);
+    footerNoteEl.textContent = 'Troops persist across waves until killed; dead troops free their slot.';
+  }
+
   function renderBase(money, baseState) {
     const grid = document.createElement('div');
     grid.className = 'shop-grid shop-grid-2';
@@ -313,10 +373,10 @@ export function createShopUI({
     grid.appendChild(armourCard);
 
     bodyEl.replaceChildren(grid);
-    footerNoteEl.textContent = 'Troops unlock in Step 6B.';
+    footerNoteEl.textContent = 'Armour upgrades increase both max health and current health.';
   }
 
-  function update({ waveState, economyState, baseState, loadout, visible }) {
+  function update({ waveState, economyState, baseState, loadout, troopState, visible }) {
     overlay.hidden = !visible;
     if (!visible) {
       lastRenderKey = '';
@@ -329,6 +389,7 @@ export function createShopUI({
     moneyEl.textContent = fmtMoney(economyState.money);
 
     const loadoutState = loadout.getState();
+    const safeTroopState = troopState || { occupied: 0, free: 0, maxSlots: 0, troops: [] };
     const renderKey = [
       activeTab,
       economyState.money,
@@ -339,6 +400,8 @@ export function createShopUI({
       loadoutState.equippedSkinId,
       loadoutState.ownedSkins.join(','),
       JSON.stringify(loadoutState.activeUpgrades),
+      safeTroopState.occupied,
+      safeTroopState.troops.map((t) => `${t.id}:${t.typeId}`).join(','),
     ].join('|');
 
     if (renderKey === lastRenderKey) return;
@@ -348,6 +411,8 @@ export function createShopUI({
       renderWeapons(economyState.money, loadoutState);
     } else if (activeTab === 'upgrades') {
       renderUpgrades(economyState.money, loadoutState, loadout);
+    } else if (activeTab === 'troops') {
+      renderTroops(economyState.money, safeTroopState);
     } else {
       renderBase(economyState.money, baseState);
     }
