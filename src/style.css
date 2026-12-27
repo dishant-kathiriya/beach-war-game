@@ -1,0 +1,235 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1b2230;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: none;
+}
+
+.hud-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  z-index: 10;
+}
+
+.crosshair {
+  --gap: 6px;
+  --color: rgba(255, 248, 224, 0.95);
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.crosshair.is-clamped {
+  --color: rgba(255, 198, 92, 0.95);
+}
+
+.crosshair.is-reloading {
+  --color: rgba(180, 220, 255, 0.82);
+}
+
+.crosshair.is-overheated {
+  --color: rgba(255, 86, 66, 0.98);
+}
+
+.ch-dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.85);
+}
+
+.ch-tick {
+  position: absolute;
+  background: var(--color);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.8);
+}
+
+.ch-top,
+.ch-bottom {
+  width: 2px;
+  height: 10px;
+  left: -1px;
+}
+
+.ch-top {
+  top: calc(-1 * var(--gap) - 10px);
+}
+
+.ch-bottom {
+  top: var(--gap);
+}
+
+.ch-left,
+.ch-right {
+  width: 10px;
+  height: 2px;
+  top: -1px;
+}
+
+.ch-left {
+  left: calc(-1 * var(--gap) - 10px);
+}
+
+.ch-right {
+  left: var(--gap);
+}
+
+.ch-status {
+  position: absolute;
+  top: calc(var(--gap) + 16px);
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--color);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+
+.weapon-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  width: 224px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(18, 22, 30, 0.68);
+  border: 1px solid rgba(255, 232, 198, 0.22);
+  backdrop-filter: blur(6px);
+  color: #f7f1e3;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+.weapon-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 9px;
+}
+
+.weapon-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffe2ad;
+}
+
+.weapon-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.weapon-badge.is-overheat {
+  background: rgba(255, 76, 56, 0.28);
+  color: #ff8e7a;
+  animation: pulseBadge 0.55s ease-in-out infinite alternate;
+}
+
+.weapon-badge.is-reload {
+  background: rgba(120, 195, 255, 0.22);
+  color: #b7dcff;
+}
+
+@keyframes pulseBadge {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.meter-row {
+  display: grid;
+  grid-template-columns: 38px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+.meter-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(247, 241, 227, 0.78);
+}
+
+.meter-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 0.06s linear;
+}
+
+.heat-fill {
+  background: linear-gradient(90deg, #ffd166, #f4a261);
+}
+
+.heat-fill.is-warm {
+  background: linear-gradient(90deg, #f4a261, #ff7b3b);
+}
+
+.heat-fill.is-hot {
+  background: linear-gradient(90deg, #ff7043, #ff3b30);
+}
+
+.ammo-fill {
+  background: linear-gradient(90deg, #98c379, #d4e89b);
+}
+
+.ammo-fill.is-low {
+  background: linear-gradient(90deg, #f4a261, #ff6b57);
+}
+
+.ammo-fill.is-reloading {
+  background: linear-gradient(90deg, #64b5f6, #9be0ff);
+}
+
+.meter-value {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.weapon-hint {
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(247, 241, 227, 0.62);
+  text-align: right;
+}
