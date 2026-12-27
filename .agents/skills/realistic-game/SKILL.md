@@ -1,10 +1,7 @@
-\---
-
+---
 name: realistic-game
-
-description: Improves realism and game feel in Sea Beach Security. Use for weapons, enemies, motion, visuals, camera, economy and performance work.
-
-\---
+description: Improves realism and game feel in Sea Beach Security.
+---
 
 
 
