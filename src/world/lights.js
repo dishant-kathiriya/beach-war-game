@@ -49,5 +49,17 @@ export function createLights(scene) {
   sideBounceLight.position.set(...cfg.sideBounce.position);
   scene.add(sideBounceLight);
 
-  return { sunLight, hemiLight, rearFillLight, sideBounceLight };
+  function applyQuality(preset) {
+    if (!preset) return;
+    const size = preset.shadowMapSize;
+    if (sunLight.shadow.mapSize.x !== size || sunLight.shadow.mapSize.y !== size) {
+      sunLight.shadow.mapSize.set(size, size);
+      if (sunLight.shadow.map) {
+        sunLight.shadow.map.dispose();
+        sunLight.shadow.map = null;
+      }
+    }
+  }
+
+  return { sunLight, hemiLight, rearFillLight, sideBounceLight, applyQuality };
 }

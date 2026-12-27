@@ -232,12 +232,28 @@ export function createPlayerTurret() {
     recoilGroup.add(plate);
   }
 
+  function applyPBR(textureLib) {
+    if (!textureLib) return;
+    const metalSet = textureLib.getSet('metal');
+    if (!metalSet) return;
+    const mats = [darkSteelMat, gunmetalMat, barrelMat, shroudMat, muzzleMat, shieldMat];
+    for (const mat of mats) {
+      mat.roughnessMap = metalSet.roughnessMap;
+      mat.normalMap = metalSet.normalMap;
+      if (metalSet.normalMap && mat.normalScale) {
+        mat.normalScale.set(0.35, 0.35);
+      }
+      mat.needsUpdate = true;
+    }
+  }
+
   return {
     root,
     yawPivot,
     pitchPivot,
     recoilGroup,
     muzzleAnchor,
+    applyPBR,
     heatedParts: [barrel, shroud, muzzle],
     skinTargets: {
       darkSteel: [darkSteelMat, barrelMat],

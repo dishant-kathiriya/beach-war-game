@@ -3,11 +3,14 @@ import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
 import { BASE_CONFIG, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
+import { DEFAULT_QUALITY, QUALITY_PRESETS } from './data/quality.js';
 import { SKINS, WEAPONS } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
 import { createBeach } from './world/beach.js';
 import { createLights } from './world/lights.js';
+import { createPBRMaterialLibrary } from './render/textures.js';
+import { createEnvironmentLighting } from './render/environment.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
@@ -23,8 +26,11 @@ import { createShopUI } from './ui/shop.js';
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
 
+  let currentQualityId = DEFAULT_QUALITY;
+  const initialPreset = QUALITY_PRESETS[currentQualityId];
+
   const renderer = new THREE.WebGLRenderer({ antialias: rCfg.antialias });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, rCfg.maxPixelRatio));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialPreset.maxPixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -47,7 +53,7 @@ function init() {
   const sky = createSky();
   scene.add(sky.mesh);
 
-  createLights(scene);
+  const lights = createLights(scene);
 
   const beach = createBeach();
   scene.add(beach.group);
@@ -57,6 +63,25 @@ function init() {
 
   const turret = createPlayerTurret();
   scene.add(turret.root);
+
+  const environment = createEnvironmentLighting(renderer, scene, initialPreset);
+  const textureLib = createPBRMaterialLibrary(renderer, initialPreset);
+  beach.applyPBR(textureLib);
+  turret.applyPBR(textureLib);
+  lights.applyQuality(initialPreset);
+
+  function setQuality(qualityId) {
+    const preset = QUALITY_PRESETS[qualityId];
+    if (!preset) return;
+    currentQualityId = qualityId;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    lights.applyQuality(preset);
+    environment.applyQuality(preset);
+    textureLib.applyQuality(preset);
+    beach.applyPBR(textureLib);
+    turret.applyPBR(textureLib);
+  }
 
   const projectiles = createProjectiles(scene, turret.muzzleAnchor);
 
@@ -271,10 +296,21 @@ function init() {
     onRestart: restartGame,
     onStartEarly: startNextWave,
     onAirStrikeClick: toggleAirStrikeTargeting,
+    onQualityChange: setQuality,
+    initialQuality: currentQualityId,
   });
 
-  // Dev-only test keys (stripped completely from production builds)
+  // Dev-only test keys & FPS counter (stripped completely from production builds)
+  let devFpsEl = null;
+  let devFpsFrames = 0;
+  let devFpsElapsed = 0;
   if (import.meta.env.DEV) {
+    devFpsEl = document.createElement('div');
+    devFpsEl.className = 'dev-fps-badge';
+    devFpsEl.id = 'dev-fps-counter';
+    devFpsEl.textContent = 'FPS --';
+    document.body.appendChild(devFpsEl);
+
     window.addEventListener('keydown', (event) => {
       if (event.repeat) return;
       if (event.code === 'KeyM') {
@@ -370,6 +406,17 @@ function init() {
     });
 
     renderer.render(scene, camera);
+
+    if (import.meta.env.DEV && devFpsEl) {
+      devFpsFrames += 1;
+      devFpsElapsed += dt;
+      if (devFpsElapsed >= 0.4) {
+        const fps = Math.round(devFpsFrames / devFpsElapsed);
+        devFpsEl.textContent = `FPS ${fps}`;
+        devFpsFrames = 0;
+        devFpsElapsed = 0;
+      }
+    }
   }
 
   animate();

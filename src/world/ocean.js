@@ -46,6 +46,7 @@ export function createOcean() {
     vertexColors: true,
     roughness: cfg.roughness,
     metalness: cfg.metalness,
+    envMapIntensity: 0.35,
   });
 
   const mesh = new THREE.Mesh(geometry, material);

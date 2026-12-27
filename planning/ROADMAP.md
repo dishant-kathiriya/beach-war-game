@@ -10,7 +10,7 @@
 - [x] Step 8: Warships (step-08.md)
 - [x] Step 9: Aircraft (step-09.md)
 - [x] Step 10: Boss waves (step-10.md)
-- [ ] Step 11: Air strike (step-11.md)
+- [x] Step 11: Air strike (step-11.md)
 - [ ] Step 12: Materials and environment (step-12.md)
 - [ ] Step 13: Terrain and foliage (step-13.md)
 - [ ] Step 14: Ocean (step-14.md)

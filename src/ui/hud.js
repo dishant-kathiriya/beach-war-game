@@ -1,7 +1,15 @@
 import * as THREE from 'three';
 import { ECONOMY_CONFIG } from '../data/economy.js';
 
-export function createHud({ onRestart, onStartEarly, onAirStrikeClick } = {}) {
+import { QUALITY_ORDER, QUALITY_PRESETS } from '../data/quality.js';
+
+export function createHud({
+  onRestart,
+  onStartEarly,
+  onAirStrikeClick,
+  onQualityChange,
+  initialQuality = 'medium',
+} = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
 
@@ -9,6 +17,13 @@ export function createHud({ onRestart, onStartEarly, onAirStrikeClick } = {}) {
     <div class="money-panel" id="hud-money-panel">
       <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
       <span class="money-value" id="hud-money-value">$0</span>
+    </div>
+
+    <div class="quality-panel" id="hud-quality-panel">
+      ${QUALITY_ORDER.map((id) => {
+        const p = QUALITY_PRESETS[id];
+        return `<button type="button" class="quality-btn${id === initialQuality ? ' is-active' : ''}" data-quality="${id}">${p.shortLabel}</button>`;
+      }).join('')}
     </div>
 
     <div class="base-health-panel" id="hud-base-panel">
@@ -126,6 +141,22 @@ export function createHud({ onRestart, onStartEarly, onAirStrikeClick } = {}) {
 
   const moneyPanel = root.querySelector('#hud-money-panel');
   const moneyValue = root.querySelector('#hud-money-value');
+  const qualityPanel = root.querySelector('#hud-quality-panel');
+  const qualityBtns = Array.from(qualityPanel.querySelectorAll('.quality-btn'));
+
+  for (const evt of ['pointerdown', 'pointerup', 'click']) {
+    qualityPanel.addEventListener(evt, (event) => {
+      event.stopPropagation();
+    });
+  }
+  for (const btn of qualityBtns) {
+    btn.addEventListener('click', (event) => {
+      event.preventDefault();
+      const id = btn.dataset.quality;
+      for (const b of qualityBtns) b.classList.toggle('is-active', b === btn);
+      if (onQualityChange) onQualityChange(id);
+    });
+  }
   const basePanel = root.querySelector('#hud-base-panel');
   const baseFill = root.querySelector('#hud-base-fill');
   const baseValue = root.querySelector('#hud-base-value');

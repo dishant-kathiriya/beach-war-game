@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { PBR_CONFIG } from '../data/quality.js';
 import { SCENE_CONFIG } from '../data/scene.js';
 
 function getBeachHeight(x, z, cfg) {
@@ -290,9 +291,38 @@ export function createBeach() {
     foam.material.opacity = cfg.foam.baseOpacity + wave * 0.14;
   }
 
+  function applyMaterialSet(meshOrGroup, set, normalScale) {
+    if (!set) return;
+    const applyToMat = (mat) => {
+      if (!mat || !mat.isMeshStandardMaterial) return;
+      mat.map = set.map;
+      mat.roughnessMap = set.roughnessMap;
+      mat.normalMap = set.normalMap;
+      if (set.normalMap && mat.normalScale) {
+        mat.normalScale.set(normalScale, normalScale);
+      }
+      mat.needsUpdate = true;
+    };
+    if (meshOrGroup.isMesh) {
+      applyToMat(meshOrGroup.material);
+    } else if (meshOrGroup.traverse) {
+      meshOrGroup.traverse((child) => {
+        if (child.isMesh) applyToMat(child.material);
+      });
+    }
+  }
+
+  function applyPBR(textureLib) {
+    if (!textureLib) return;
+    applyMaterialSet(terrain, textureLib.getSet('sand'), PBR_CONFIG.normalScales.sand);
+    applyMaterialSet(bunker, textureLib.getSet('concrete'), PBR_CONFIG.normalScales.concrete);
+    applyMaterialSet(sandbags, textureLib.getSet('burlap'), PBR_CONFIG.normalScales.burlap);
+    applyMaterialSet(rocks, textureLib.getSet('rock'), PBR_CONFIG.normalScales.rock);
+  }
+
   function getGroundHeight(x, z) {
     return getBeachHeight(x, z, cfg);
   }
 
-  return { group, terrain, rocks, getGroundHeight, update };
+  return { group, terrain, rocks, getGroundHeight, applyPBR, update };
 }
