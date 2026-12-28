@@ -23,3 +23,8 @@ Thumbs.db
 *.local
 .vscode/
 .idea/
+
+# Large local asset archives (already extracted under public/assets/)
+Toon Shooter Game Kit*.zip
+sea_beach_security_batch1.zip
+sea_beach_security_complete_asset_pack.zip

@@ -15,6 +15,8 @@ import { createEnvironmentLighting } from './render/environment.js';
 import { createTerrainAndFoliage } from './render/instancing.js';
 import { createParticleSystem } from './render/particles.js';
 import { createModelLibrary } from './render/models.js';
+import { createVehicleLibrary } from './render/vehicles.js';
+import { createFleetLibrary } from './render/fleet.js';
 import { createPostProcessing } from './render/postprocessing.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
@@ -103,6 +105,8 @@ function init() {
   const terrainFoliage = createTerrainAndFoliage({ scene, beach });
   const particles = createParticleSystem({ scene, ocean });
   const modelLib = createModelLibrary({ qualityId: currentQualityId });
+  const vehicleLib = createVehicleLibrary({ qualityId: currentQualityId });
+  const fleetLib = createFleetLibrary({ qualityId: currentQualityId });
   const postprocessing = createPostProcessing(renderer, scene, camera, currentQualityId);
   modelLib.onPackReady(() => {
     if (loadout) turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
@@ -160,6 +164,8 @@ function init() {
     sky.applyQuality(qualityId);
     particles.applyQuality(qualityId);
     modelLib.setQuality(qualityId);
+    vehicleLib.applyQuality(qualityId);
+    fleetLib.applyQuality(qualityId);
     postprocessing.applyQuality(qualityId);
     const directOutput = !postprocessing.isEnabled();
     sky.setDirectOutput(directOutput);
@@ -232,6 +238,8 @@ function init() {
     ocean,
     projectiles,
     modelLib,
+    vehicleLib,
+    fleetLib,
     particles,
     onBaseDamage,
     onAircraftWarning,

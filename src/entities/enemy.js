@@ -1095,6 +1095,8 @@ export function createEnemyManager({
   ocean,
   projectiles,
   modelLib = null,
+  vehicleLib = null,
+  fleetLib = null,
   particles = null,
   onBaseDamage,
   onAircraftWarning,
@@ -1282,6 +1284,33 @@ export function createEnemyManager({
     };
   }
 
+  function createArticulatedFleetWrapper(typeId, cfg, enemyId) {
+    if (!fleetLib) return null;
+    const built = fleetLib.createFleetModel(typeId, cfg, enemyId);
+    if (!built) return null;
+
+    const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+    built.root.add(hitbox);
+
+    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+    built.root.add(healthBar.group);
+
+    if (built.turrets) {
+      for (const t of built.turrets) {
+        const tHealthBar = createHealthBar(2.6, 0.24, 2.05);
+        t.pivot.add(tHealthBar.group);
+        t.healthBar = tHealthBar;
+      }
+    }
+
+    return {
+      ...built,
+      hitbox,
+      healthBar,
+      isPackModel: false,
+    };
+  }
+
   function spawnVessel(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
     if (typeId === 'speedboat' && !ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) {
       return null;
@@ -1290,6 +1319,7 @@ export function createEnemyManager({
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper(typeId, cfg, id) ||
       createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
       (typeId === 'landing_craft'
         ? createLandingCraftModel(cfg, id)
@@ -1335,10 +1365,30 @@ export function createEnemyManager({
     return spawnVessel('speedboat', opts);
   }
 
+  function createArticulatedVehicleWrapper(typeId, cfg, enemyId) {
+    if (!vehicleLib) return null;
+    const built = vehicleLib.createVehicleModel(typeId, cfg, enemyId);
+    if (!built) return null;
+
+    const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+    built.root.add(hitbox);
+
+    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+    built.root.add(healthBar.group);
+
+    return {
+      ...built,
+      hitbox,
+      healthBar,
+      isPackModel: false,
+    };
+  }
+
   function spawnGroundVehicle(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model =
+      createArticulatedVehicleWrapper(typeId, cfg, id) ||
       createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
       (typeId === 'tank'
         ? createTankModel(cfg, id)
@@ -1352,9 +1402,11 @@ export function createEnemyManager({
     const targetZ = randomRange(cfg.stopZMin, cfg.stopZMax);
     const desiredX = laneX !== null ? laneX : side * randomRange(2.5, cfg.maxTargetX);
     const targetX = clampXToTurretArc(desiredX, targetZ, cfg.yawSafetyFactor, cfg.maxTargetX);
+    const initialYaw = Math.atan2(targetX - startX, targetZ - startZ);
 
     const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
     model.root.position.set(startX, startY, startZ);
+    model.root.rotation.y = initialYaw;
     enemyGroup.add(model.root);
 
     const entity = {
@@ -1372,6 +1424,23 @@ export function createEnemyManager({
       stateTimer: 0,
       targetX,
       targetZ,
+      speed: 0,
+      hullYaw: initialYaw,
+      turretWorldYaw: initialYaw,
+      hullPitch: 0,
+      hullRoll: 0,
+      recoilPitch: 0,
+      brakePitch: 0,
+      barrelRecoil: 0,
+      barrelBaseZ: model.barrelRecoilGroup ? model.barrelRecoilGroup.position.z : 0,
+      muzzleFlashTimer: 0,
+      antennaSway: 0,
+      antennaVel: 0,
+      dustTimer: 0,
+      smokeTimer: 0,
+      wreckRoll: 0,
+      wreckPitch: 0,
+      suspensionPhase: Math.random() * Math.PI * 2,
       fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
       flashTimer: 0,
       cfg,
@@ -1386,6 +1455,7 @@ export function createEnemyManager({
     const cfg = ENEMIES.helicopter;
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper('helicopter', cfg, id) ||
       createPackModelWrapper('helicopter', cfg, id, 'enemyBoat', { rootName: 'helicopter' }) ||
       createHelicopterModel(cfg, id);
     const startX = laneX !== null ? THREE.MathUtils.clamp(laneX, cfg.strafeXMin, cfg.strafeXMax) : randomRange(cfg.strafeXMin, cfg.strafeXMax);
@@ -1427,6 +1497,7 @@ export function createEnemyManager({
     const cfg = ENEMIES.patrol_warship;
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper('patrol_warship', cfg, id) ||
       createPackModelWrapper('patrol_warship', cfg, id, 'enemyBoat', { rootName: 'patrol_warship' }) ||
       createPatrolWarshipModel(cfg, id);
     const startX = laneX !== null
@@ -1652,11 +1723,12 @@ export function createEnemyManager({
   function spawnBossWarship(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
-    // Keep procedural Battleship with its 3 separate destructible turrets; use pack GLB for Armed Warship boss
-    const model = typeId === 'battleship'
-      ? createBattleshipModel(cfg, id)
-      : (createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
-          createArmedWarshipModel(cfg, id));
+    const model =
+      createArticulatedFleetWrapper(typeId, cfg, id) ||
+      (typeId === 'battleship'
+        ? createBattleshipModel(cfg, id)
+        : (createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
+            createArmedWarshipModel(cfg, id)));
 
     model.root.position.set(0, 0, cfg.spawnZ);
     enemyGroup.add(model.root);
@@ -1697,13 +1769,18 @@ export function createEnemyManager({
     const cfg = ENEMIES.siege_tank;
     const id = nextId++;
     const model =
+      createArticulatedVehicleWrapper('siege_tank', cfg, id) ||
       createPackModelWrapper('siege_tank', cfg, id, 'enemyBoat', { rootName: 'siege_tank' }) ||
       createSiegeTankModel(cfg, id);
     const side = Math.random() < 0.5 ? -1 : 1;
     const startX = side * cfg.entryX;
     const startY = Math.max(0, beach.getGroundHeight(startX, cfg.entryZ));
+    const targetX = side * 2.5;
+    const targetZ = cfg.stopZ;
+    const initialYaw = Math.atan2(targetX - startX, targetZ - cfg.entryZ);
 
     model.root.position.set(startX, startY, cfg.entryZ);
+    model.root.rotation.y = initialYaw;
     enemyGroup.add(model.root);
 
     const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
@@ -1721,8 +1798,25 @@ export function createEnemyManager({
       rewardPaid: false,
       state: 'driving',
       stateTimer: 0,
-      targetX: side * 2.5,
-      targetZ: cfg.stopZ,
+      targetX,
+      targetZ,
+      speed: 0,
+      hullYaw: initialYaw,
+      turretWorldYaw: initialYaw,
+      hullPitch: 0,
+      hullRoll: 0,
+      recoilPitch: 0,
+      brakePitch: 0,
+      barrelRecoil: 0,
+      barrelBaseZ: model.barrelRecoilGroup ? model.barrelRecoilGroup.position.z : 0,
+      muzzleFlashTimer: 0,
+      antennaSway: 0,
+      antennaVel: 0,
+      dustTimer: 0,
+      smokeTimer: 0,
+      wreckRoll: 0,
+      wreckPitch: 0,
+      suspensionPhase: Math.random() * Math.PI * 2,
       fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
       flashTimer: 0,
       cfg,
@@ -1737,6 +1831,7 @@ export function createEnemyManager({
     const cfg = ENEMIES.gunship;
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper('gunship', cfg, id) ||
       createPackModelWrapper('gunship', cfg, id, 'enemyBoat', { rootName: 'gunship' }) ||
       createGunshipModel(cfg, id);
 
@@ -1778,6 +1873,7 @@ export function createEnemyManager({
     const cfg = ENEMIES.dogfighter;
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper('dogfighter', cfg, id) ||
       createPackModelWrapper('dogfighter', cfg, id, 'enemyBoat', { rootName: 'dogfighter' }) ||
       createDogfighterModel(cfg, id);
     const orbitAngle = Math.random() * Math.PI * 2;
@@ -1819,6 +1915,7 @@ export function createEnemyManager({
     const cfg = ENEMIES.fighter_jet;
     const id = nextId++;
     const model =
+      createArticulatedFleetWrapper('fighter_jet', cfg, id) ||
       createPackModelWrapper('fighter_jet', cfg, id, 'enemyBoat', { rootName: 'fighter_jet' }) ||
       createFighterJetModel(cfg, id);
     const direction = Math.random() < 0.5 ? 1 : -1;
@@ -1870,6 +1967,12 @@ export function createEnemyManager({
     enemy.model.healthBar.fillMat.dispose();
     for (const mat of enemy.model.flashMaterials) {
       mat.dispose();
+    }
+    if (enemy.model.isArticulatedVehicle && vehicleLib) {
+      vehicleLib.disposeVehicleInstance(enemy.model);
+    }
+    if (enemy.model.isArticulatedFleet && fleetLib) {
+      fleetLib.disposeFleetInstance(enemy.model);
     }
     if (enemy.model.anim && enemy.model.anim.dispose) {
       enemy.model.anim.dispose();
@@ -2153,16 +2256,72 @@ export function createEnemyManager({
     }
   }
 
+  function applyWaveBuoyancy(enemy, dt, elapsed) {
+    const root = enemy.model.root;
+    const cfg = enemy.cfg;
+    const b = enemy.model.buoyancy;
+    if (!b || !enemy.model.hullGroup) {
+      root.position.y = sampleWaterY(
+        root.position.x,
+        root.position.z,
+        elapsed,
+        cfg.bobAmp,
+        cfg.bobSpeed,
+        enemy.bobPhase || 0,
+      );
+      return;
+    }
+
+    const fwdX = Math.sin(root.rotation.y);
+    const fwdZ = Math.cos(root.rotation.y);
+    const rightX = fwdZ;
+    const rightZ = -fwdX;
+
+    const hBow = sampleWaterY(root.position.x + fwdX * b.halfLength, root.position.z + fwdZ * b.halfLength, elapsed);
+    const hStern = sampleWaterY(root.position.x - fwdX * b.halfLength, root.position.z - fwdZ * b.halfLength, elapsed);
+    const hStbd = sampleWaterY(root.position.x + rightX * b.halfBeam, root.position.z + rightZ * b.halfBeam, elapsed);
+    const hPort = sampleWaterY(root.position.x - rightX * b.halfBeam, root.position.z - rightZ * b.halfBeam, elapsed);
+
+    const avgY = (hBow + hStern + hStbd + hPort) * 0.25 + (b.draftOffset || 0);
+    root.position.y += (avgY - root.position.y) * Math.min(1, dt * (b.buoyancyLerp * 1.4));
+
+    const targetPitch = THREE.MathUtils.clamp(-Math.atan2(hBow - hStern, 2 * b.halfLength), -b.maxPitch, b.maxPitch);
+    const targetRoll = THREE.MathUtils.clamp(Math.atan2(hStbd - hPort, 2 * b.halfBeam), -b.maxRoll, b.maxRoll);
+    const k = Math.min(1, dt * b.buoyancyLerp);
+    enemy.model.hullGroup.rotation.x += (targetPitch - enemy.model.hullGroup.rotation.x) * k;
+    enemy.model.hullGroup.rotation.z += (targetRoll - enemy.model.hullGroup.rotation.z) * k;
+  }
+
+  function emitSinkOrCrashSmoke(enemy, dt, heightOffset = 1.6, scale = 1.0) {
+    if (!particles || !particles.emitSmokePuff) return;
+    enemy.smokeTimer = (enemy.smokeTimer ?? 0) - dt;
+    if (enemy.smokeTimer <= 0) {
+      enemy.smokeTimer = 0.14;
+      tmpMuzzleWorld.set(
+        enemy.model.root.position.x + randomRange(-0.8, 0.8),
+        enemy.model.root.position.y + heightOffset,
+        enemy.model.root.position.z + randomRange(-0.8, 0.8),
+      );
+      particles.emitSmokePuff(tmpMuzzleWorld, scale);
+    }
+  }
+
   function updateVessel(enemy, dt, elapsed) {
     const root = enemy.model.root;
     const cfg = enemy.cfg;
+    const b = enemy.model.buoyancy;
+
+    if (enemy.model.radarBar) {
+      enemy.model.radarBar.rotation.y += dt * 3.4;
+    }
 
     if (enemy.dead) {
       enemy.sinkTimer += dt;
       const t = Math.min(1, enemy.sinkTimer / cfg.sinkDuration);
-      root.position.y = -t * 2.5;
-      root.rotation.z = t * 0.4;
-      root.rotation.x = -t * 0.22;
+      root.position.y = -t * (b ? b.sinkDepth : 2.5);
+      root.rotation.z = t * (b ? b.sinkRoll : 0.4);
+      root.rotation.x = t * (b ? b.sinkPitch : -0.22);
+      emitSinkOrCrashSmoke(enemy, dt, 1.2, enemy.kind === 'landing_craft' ? 1.25 : 0.9);
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2170,14 +2329,7 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = sampleWaterY(
-      root.position.x,
-      root.position.z,
-      elapsed,
-      cfg.bobAmp,
-      cfg.bobSpeed,
-      enemy.bobPhase,
-    );
+    applyWaveBuoyancy(enemy, dt, elapsed);
 
     if (enemy.model.rampPivot) {
       const desiredAngle = enemy.state === 'dropping' ? Math.PI * 0.48 : 0;
@@ -2240,15 +2392,66 @@ export function createEnemyManager({
     }
   }
 
-  function updateGroundVehicle(enemy, dt) {
+  function shortestAngleDelta(from, to) {
+    let diff = (to - from + Math.PI) % (Math.PI * 2);
+    if (diff < 0) diff += Math.PI * 2;
+    return diff - Math.PI;
+  }
+
+  const tmpMuzzleWorld = new THREE.Vector3();
+
+  function updateGroundVehicle(enemy, dt, elapsed = 0) {
     const root = enemy.model.root;
     const cfg = enemy.cfg;
+    const spec = enemy.model.spec || null;
+    const hullGroup = enemy.model.hullGroup || root;
 
     if (enemy.dead) {
+      if (enemy.stateTimer === 0 && enemy.model.isArticulatedVehicle && spec) {
+        enemy.wreckRoll = (Math.random() < 0.5 ? -1 : 1) * randomRange(0.08, 0.16);
+        enemy.wreckPitch = randomRange(-0.07, 0.08);
+        enemy.speed = 0;
+        if (enemy.model.muzzleFlash) enemy.model.muzzleFlash.visible = false;
+        if (enemy.model.shadow) enemy.model.shadow.mat.opacity = 0.85;
+        for (const mat of enemy.model.flashMaterials) {
+          mat.color.setHex(spec.palette.charred);
+          mat.emissive.setHex(0x6b2208);
+          mat.emissiveIntensity = 0.45;
+        }
+      }
+
       enemy.stateTimer += dt;
       const t = Math.min(1, enemy.stateTimer / cfg.deathFadeDuration);
-      root.position.y -= dt * 0.45;
-      root.rotation.z = t * 0.18;
+
+      if (enemy.model.isArticulatedVehicle && spec) {
+        // Grounded burning wreck settles onto the sand instead of clipping into it
+        hullGroup.rotation.z += (enemy.wreckRoll - hullGroup.rotation.z) * Math.min(1, dt * 8);
+        hullGroup.rotation.x += (enemy.wreckPitch - hullGroup.rotation.x) * Math.min(1, dt * 8);
+        hullGroup.position.y = -0.05 * Math.min(1, t * 3);
+        const ember = Math.max(0, 1 - t * 1.15);
+        for (const mat of enemy.model.flashMaterials) {
+          mat.emissive.setHex(0x7a2a0a);
+          mat.emissiveIntensity = 0.45 * ember;
+        }
+        enemy.smokeTimer -= dt;
+        if (enemy.smokeTimer <= 0 && particles && particles.emitSmokePuff) {
+          enemy.smokeTimer = 0.14;
+          tmpMuzzleWorld.set(
+            root.position.x + randomRange(-0.5, 0.5),
+            root.position.y + spec.smokePointY,
+            root.position.z + randomRange(-0.5, 0.5),
+          );
+          particles.emitSmokePuff(tmpMuzzleWorld, enemy.isBoss ? 1.55 : 1.15);
+        }
+        if (t > 0.78 && enemy.model.shadow) {
+          const fade = 1 - (t - 0.78) / 0.22;
+          enemy.model.shadow.mat.opacity = 0.85 * fade;
+        }
+      } else {
+        root.position.y -= dt * 0.45;
+        root.rotation.z = t * 0.18;
+      }
+
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2256,31 +2459,232 @@ export function createEnemyManager({
       return;
     }
 
+    // Smooth steering, acceleration, braking, and wheel/track contact travel
+    let step = 0;
+    const dx = enemy.targetX - root.position.x;
+    const dz = enemy.targetZ - root.position.z;
+    const dist = Math.hypot(dx, dz);
+
     if (enemy.state === 'driving') {
-      const dx = enemy.targetX - root.position.x;
-      const dz = enemy.targetZ - root.position.z;
-      const dist = Math.hypot(dx, dz);
-
-      if (dist <= 0.35) {
+      const stopRadius = spec ? 0.45 : 0.35;
+      if (dist <= stopRadius && (!spec || enemy.speed <= 0.6)) {
         enemy.state = 'shooting';
+        enemy.speed = 0;
       } else {
-        const step = Math.min(dist, cfg.moveSpeed * dt);
-        const nx = dx / dist;
-        const nz = dz / dist;
-        root.position.x += nx * step;
-        root.position.z += nz * step;
-        root.rotation.y = Math.atan2(nx, nz);
+        const desiredHeading = Math.atan2(dx, dz);
+        if (spec) {
+          const headingDelta = shortestAngleDelta(enemy.hullYaw, desiredHeading);
+          const maxTurn = spec.turnRate * dt;
+          enemy.hullYaw += THREE.MathUtils.clamp(headingDelta, -maxTurn, maxTurn);
+          root.rotation.y = enemy.hullYaw;
 
-        if (enemy.model.wheels) {
-          for (const w of enemy.model.wheels) {
-            w.rotation.x += dt * cfg.wheelSpinSpeed;
+          // Ease into stop using braking distance v^2 / (2a)
+          const brakingSpeed = Math.sqrt(Math.max(0, 2 * spec.deceleration * Math.max(0, dist - 0.2)));
+          const targetSpeed = Math.min(cfg.moveSpeed, brakingSpeed);
+          if (targetSpeed > enemy.speed) {
+            enemy.speed = Math.min(targetSpeed, enemy.speed + spec.acceleration * dt);
+          } else {
+            const decelStep = spec.deceleration * dt;
+            if (enemy.speed - targetSpeed > 0.4 && enemy.brakePitch !== undefined) {
+              enemy.brakePitch += (spec.brakePitchImpulse - enemy.brakePitch) * Math.min(1, dt * 6);
+            }
+            enemy.speed = Math.max(targetSpeed, enemy.speed - decelStep);
+          }
+          step = Math.min(dist, enemy.speed * dt);
+          const nx = dist > 0.001 ? dx / dist : Math.sin(enemy.hullYaw);
+          const nz = dist > 0.001 ? dz / dist : Math.cos(enemy.hullYaw);
+          root.position.x += nx * step;
+          root.position.z += nz * step;
+
+          if (dist <= stopRadius) {
+            enemy.state = 'shooting';
+            enemy.speed = 0;
+            enemy.brakePitch = spec.brakePitchImpulse;
+          }
+        } else {
+          step = Math.min(dist, cfg.moveSpeed * dt);
+          const nx = dx / dist;
+          const nz = dz / dist;
+          root.position.x += nx * step;
+          root.position.z += nz * step;
+          root.rotation.y = desiredHeading;
+        }
+      }
+    } else if (spec) {
+      enemy.speed = Math.max(0, enemy.speed - spec.deceleration * dt);
+    }
+
+    // Distance-synced wheel spin & looping track belt UV scrolling (zero wheel sliding!)
+    if (spec && step > 0.0001) {
+      if (enemy.model.wheels) {
+        const angleDelta = step / spec.wheelRadius;
+        for (const w of enemy.model.wheels) {
+          w.rotation.x += angleDelta;
+        }
+      }
+      if (enemy.model.treadMapClone && spec.treadCircumference) {
+        const uvDelta = step / spec.treadCircumference;
+        enemy.model.treadMapClone.offset.x -= uvDelta;
+        if (enemy.model.treadNormalClone) {
+          enemy.model.treadNormalClone.offset.x -= uvDelta;
+        }
+      }
+      // Sandy dust kick-up trail behind moving tires / treads
+      if (particles && particles.emitSmokePuff) {
+        enemy.dustTimer -= dt;
+        if (enemy.dustTimer <= 0) {
+          enemy.dustTimer = spec.dustInterval;
+          const backX = -Math.sin(root.rotation.y);
+          const backZ = -Math.cos(root.rotation.y);
+          const sideX = backZ;
+          const sideZ = -backX;
+          for (const side of [-1, 1]) {
+            tmpMuzzleWorld.set(
+              root.position.x + backX * (spec.halfWheelbase * 1.1) + sideX * side * (spec.halfTrack * 0.9),
+              root.position.y + 0.16,
+              root.position.z + backZ * (spec.halfWheelbase * 1.1) + sideZ * side * (spec.halfTrack * 0.9),
+            );
+            particles.emitSmokePuff(tmpMuzzleWorld, enemy.isBoss ? 0.85 : (enemy.kind === 'jeep' ? 0.42 : 0.6));
           }
         }
       }
+    } else if (!spec && enemy.model.wheels && step > 0) {
+      for (const w of enemy.model.wheels) {
+        w.rotation.x += dt * cfg.wheelSpinSpeed;
+      }
+    }
+
+    // 4-point terrain-normal alignment so all wheels/treads hug the beach slope
+    if (spec && enemy.model.isArticulatedVehicle) {
+      const fwdX = Math.sin(root.rotation.y);
+      const fwdZ = Math.cos(root.rotation.y);
+      const rightX = fwdZ;
+      const rightZ = -fwdX;
+      const hwb = spec.halfWheelbase;
+      const htr = spec.halfTrack;
+
+      const hFront = Math.max(-0.08, beach.getGroundHeight(root.position.x + fwdX * hwb, root.position.z + fwdZ * hwb));
+      const hBack = Math.max(-0.08, beach.getGroundHeight(root.position.x - fwdX * hwb, root.position.z - fwdZ * hwb));
+      const hRight = Math.max(-0.08, beach.getGroundHeight(root.position.x + rightX * htr, root.position.z + rightZ * htr));
+      const hLeft = Math.max(-0.08, beach.getGroundHeight(root.position.x - rightX * htr, root.position.z - rightZ * htr));
+
+      const avgGroundY = Math.max(0, (hFront + hBack + hRight + hLeft) * 0.25);
+      root.position.y = avgGroundY;
+
+      const targetPitch = THREE.MathUtils.clamp(
+        -Math.atan2(hFront - hBack, 2 * hwb),
+        -spec.maxSlopePitch,
+        spec.maxSlopePitch,
+      );
+      const targetRoll = THREE.MathUtils.clamp(
+        Math.atan2(hRight - hLeft, 2 * htr),
+        -spec.maxSlopeRoll,
+        spec.maxSlopeRoll,
+      );
+
+      const tiltFactor = Math.min(1, dt * spec.tiltLerp);
+      enemy.hullPitch += (targetPitch - enemy.hullPitch) * tiltFactor;
+      enemy.hullRoll += (targetRoll - enemy.hullRoll) * tiltFactor;
+
+      // Damped braking dive & cannon recoil kick + subtle engine/sand vibration
+      enemy.brakePitch += (0 - enemy.brakePitch) * Math.min(1, dt * 5.2);
+      enemy.recoilPitch += (0 - enemy.recoilPitch) * Math.min(1, dt * 5.6);
+      const moveRatio = Math.min(1, enemy.speed / Math.max(0.1, cfg.moveSpeed));
+      const bounce = moveRatio * Math.sin(elapsed * spec.suspensionFreq + enemy.suspensionPhase) * spec.suspensionAmp;
+
+      hullGroup.position.y = bounce;
+      hullGroup.rotation.x = enemy.hullPitch + enemy.brakePitch + enemy.recoilPitch;
+      hullGroup.rotation.z = enemy.hullRoll;
+
+      if (enemy.model.shadow) {
+        enemy.model.shadow.mesh.rotation.x = enemy.hullPitch;
+        enemy.model.shadow.mesh.rotation.z = enemy.hullRoll;
+      }
+
+      // Spring-damped radio whip antenna sway
+      if (enemy.model.antennaPivot) {
+        const targetSway = moveRatio * -0.22 - enemy.brakePitch * 2.8 - enemy.recoilPitch * 2.2;
+        enemy.antennaVel += (targetSway - enemy.antennaSway) * 38 * dt;
+        enemy.antennaVel *= Math.max(0, 1 - 6.5 * dt);
+        enemy.antennaSway += enemy.antennaVel * dt;
+        enemy.model.antennaPivot.rotation.x = enemy.antennaSway;
+      }
+
+      // Hydraulic barrel recoil recovery + muzzle flash decay
+      if (enemy.model.barrelRecoilGroup) {
+        enemy.barrelRecoil += (0 - enemy.barrelRecoil) * Math.min(1, dt * spec.fireBarrelRecovery);
+        enemy.model.barrelRecoilGroup.position.z = enemy.barrelBaseZ - enemy.barrelRecoil;
+      }
+      if (enemy.muzzleFlashTimer > 0) {
+        enemy.muzzleFlashTimer -= dt;
+        if (enemy.muzzleFlashTimer <= 0 && enemy.model.muzzleFlash) {
+          enemy.model.muzzleFlash.visible = false;
+        }
+      }
+    } else {
       root.position.y = Math.max(0, beach.getGroundHeight(root.position.x, root.position.z));
+    }
+
+    // Independent smooth turret traversal toward bunker (hull never snaps!)
+    const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
+    const aimYaw = Math.atan2(bx - root.position.x, bz - root.position.z);
+
+    if (spec && enemy.model.turretPivot) {
+      const turretDelta = shortestAngleDelta(enemy.turretWorldYaw, aimYaw);
+      const maxTurretStep = spec.turretTurnRate * dt;
+      enemy.turretWorldYaw += THREE.MathUtils.clamp(turretDelta, -maxTurretStep, maxTurretStep);
+      enemy.model.turretPivot.rotation.y = shortestAngleDelta(root.rotation.y, enemy.turretWorldYaw);
+
+      const alignedToFire = Math.abs(shortestAngleDelta(enemy.turretWorldYaw, aimYaw)) < 0.28;
+      if (enemy.state === 'shooting' && alignedToFire) {
+        enemy.fireCooldown -= dt;
+        if (enemy.fireCooldown <= 0) {
+          enemy.fireCooldown = cfg.fireInterval;
+          enemy.barrelRecoil = spec.fireRecoilKick;
+          enemy.recoilPitch = spec.fireHullPitchKick;
+          enemy.antennaVel -= enemy.isBoss ? 2.4 : 1.1;
+          enemy.muzzleFlashTimer = spec.muzzleFlashDuration;
+          if (enemy.model.muzzleFlash) {
+            enemy.model.muzzleFlash.visible = true;
+            enemy.model.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+          }
+
+          root.updateMatrixWorld(true);
+          if (enemy.model.muzzleAnchor) {
+            enemy.model.muzzleAnchor.getWorldPosition(tmpMuzzleWorld);
+          } else {
+            tmpMuzzleWorld.set(root.position.x, root.position.y + 1.85, root.position.z);
+          }
+
+          const scaledDamage = Math.max(1, Math.round(cfg.attackDamage * (enemy.dmgMultiplier ?? 1)));
+          const troopHit = onTroopShot ? onTroopShot(scaledDamage) : null;
+          const end = troopHit
+            ? troopHit.position.clone()
+            : new THREE.Vector3(
+                bx + randomRange(-BASE_CONFIG.hitSpreadX, BASE_CONFIG.hitSpreadX),
+                by + randomRange(-BASE_CONFIG.hitSpreadY, BASE_CONFIG.hitSpreadY),
+                bz,
+              );
+          projectiles.spawnEnemyTracer({
+            start: tmpMuzzleWorld.clone(),
+            end,
+            color: cfg.tracerColor,
+            speed: cfg.tracerSpeed,
+          });
+          if (particles && particles.emitSmokePuff) {
+            particles.emitSmokePuff(tmpMuzzleWorld, enemy.isBoss ? 1.2 : (enemy.kind === 'jeep' ? 0.38 : 0.85));
+            if (enemy.kind !== 'jeep') {
+              const blastDust = root.position.clone();
+              blastDust.y += 0.25;
+              particles.emitSmokePuff(blastDust, enemy.isBoss ? 1.35 : 0.9);
+            }
+          }
+          if (!troopHit && onBaseDamage) {
+            onBaseDamage(scaledDamage);
+          }
+        }
+      }
     } else if (enemy.state === 'shooting') {
-      const [bx, , bz] = BASE_CONFIG.hitTargetPos;
-      const aimYaw = Math.atan2(bx - root.position.x, bz - root.position.z);
       if (enemy.model.turretPivot) {
         enemy.model.turretPivot.rotation.y = aimYaw - root.rotation.y;
       } else {
@@ -2317,6 +2721,7 @@ export function createEnemyManager({
       root.position.y -= dt * 8.5;
       root.rotation.y += dt * 4.5;
       root.rotation.z = t * 0.65;
+      emitSinkOrCrashSmoke(enemy, dt, 0.2, enemy.isBoss ? 1.5 : 1.0);
       if (t >= 1 || root.position.y < -1.5) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2328,9 +2733,13 @@ export function createEnemyManager({
     const dy = enemy.targetY - root.position.y;
     const dz = enemy.targetZ - root.position.z;
     const dist = Math.hypot(dx, dy, dz);
+    let moveVx = 0;
+    let moveVz = 0;
 
     if (dist > 0.6) {
       const step = Math.min(dist, cfg.moveSpeed * dt);
+      moveVx = (dx / dist) * (step / Math.max(dt, 0.001));
+      moveVz = (dz / dist) * (step / Math.max(dt, 0.001));
       root.position.x += (dx / dist) * step;
       root.position.y += (dy / dist) * step;
       root.position.z += (dz / dist) * step;
@@ -2348,6 +2757,19 @@ export function createEnemyManager({
 
     const [bx, , bz] = BASE_CONFIG.hitTargetPos;
     root.rotation.y = Math.atan2(bx - root.position.x, bz - root.position.z);
+
+    // Helicopter forward nose-down pitch & lateral bank when translating
+    if (enemy.model.bodyGroup) {
+      const cosY = Math.cos(root.rotation.y);
+      const sinY = Math.sin(root.rotation.y);
+      const localFwd = moveVx * sinY + moveVz * cosY;
+      const localRight = moveVx * cosY - moveVz * sinY;
+      const targetPitch = THREE.MathUtils.clamp((localFwd / Math.max(1, cfg.moveSpeed)) * 0.22, -0.22, 0.24);
+      const targetRoll = THREE.MathUtils.clamp((-localRight / Math.max(1, cfg.moveSpeed)) * 0.2, -0.22, 0.22);
+      const k = Math.min(1, dt * 5.0);
+      enemy.model.bodyGroup.rotation.x += (targetPitch - enemy.model.bodyGroup.rotation.x) * k;
+      enemy.model.bodyGroup.rotation.z += (targetRoll - enemy.model.bodyGroup.rotation.z) * k;
+    }
 
     if (enemy.state === 'hovering' || root.position.z > -48) {
       enemy.fireCooldown -= dt;
@@ -2369,9 +2791,11 @@ export function createEnemyManager({
     if (enemy.dead) {
       enemy.sinkTimer += dt;
       const t = Math.min(1, enemy.sinkTimer / cfg.sinkDuration);
-      root.position.y = -t * 5.2;
-      root.rotation.z = t * 0.32;
-      root.rotation.x = -t * 0.16;
+      const b = enemy.model.buoyancy;
+      root.position.y = -t * (b ? b.sinkDepth : 5.2);
+      root.rotation.z = t * (b ? b.sinkRoll : 0.32);
+      root.rotation.x = t * (b ? b.sinkPitch : -0.16);
+      emitSinkOrCrashSmoke(enemy, dt, 2.2, enemy.isBoss ? 1.65 : 1.2);
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2379,14 +2803,7 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = sampleWaterY(
-      root.position.x,
-      root.position.z,
-      elapsed,
-      cfg.bobAmp,
-      cfg.bobSpeed,
-      enemy.bobPhase,
-    );
+    applyWaveBuoyancy(enemy, dt, elapsed);
 
     if (enemy.state === 'approaching') {
       root.position.z += cfg.approachSpeed * dt;
@@ -2416,30 +2833,64 @@ export function createEnemyManager({
       projectiles.spawnWake(sternX, sternZ, sampleWaterY(sternX, sternZ, elapsed));
     }
 
-    // Track bunker with both rotating deck gun turrets
+    // Smooth turret tracking + recoil recovery on deck turrets
     const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
     const worldAimYaw = Math.atan2(bx - root.position.x, bz - root.position.z);
-    if (enemy.model.frontTurretPivot) {
-      enemy.model.frontTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
-    }
-    if (enemy.model.rearTurretPivot) {
-      enemy.model.rearTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
+    const localAimYaw = shortestAngleDelta(root.rotation.y, worldAimYaw);
+    const b = enemy.model.buoyancy;
+    const deckTurrets = enemy.model.deckTurrets;
+
+    if (deckTurrets) {
+      for (const dtObj of deckTurrets) {
+        const delta = shortestAngleDelta(dtObj.pivot.rotation.y, localAimYaw);
+        const maxStep = (b?.turretTurnRate || 1.6) * dt;
+        dtObj.pivot.rotation.y += THREE.MathUtils.clamp(delta, -maxStep, maxStep);
+        if (dtObj.recoil > 0) {
+          dtObj.recoil = Math.max(0, dtObj.recoil - dt * (b?.recoilRecovery || 5.0));
+          dtObj.recoilGroup.position.z = dtObj.baseRecoilZ - dtObj.recoil;
+        }
+        if (dtObj.flashTimer > 0) {
+          dtObj.flashTimer -= dt;
+          if (dtObj.flashTimer <= 0 && dtObj.muzzleFlash) {
+            dtObj.muzzleFlash.visible = false;
+          }
+        }
+      }
+    } else {
+      if (enemy.model.frontTurretPivot) {
+        enemy.model.frontTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
+      }
+      if (enemy.model.rearTurretPivot) {
+        enemy.model.rearTurretPivot.rotation.y = worldAimYaw - root.rotation.y;
+      }
     }
 
     if (enemy.state === 'patrolling' || root.position.z > -72) {
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown <= 0) {
         enemy.fireCooldown = cfg.fireInterval;
-        const activeTurret = enemy.nextTurret % 2 === 0
-          ? enemy.model.frontTurretPivot
-          : enemy.model.rearTurretPivot;
+        const idx = enemy.nextTurret % 2;
         enemy.nextTurret += 1;
         root.updateMatrixWorld(true);
         const muzzleStart = new THREE.Vector3(0, 0.15, 2.7);
-        if (activeTurret) {
-          activeTurret.localToWorld(muzzleStart);
+        if (deckTurrets && deckTurrets[idx]) {
+          const dtObj = deckTurrets[idx];
+          dtObj.recoil = b?.recoilKick || 0.36;
+          dtObj.flashTimer = b?.flashDuration || 0.12;
+          if (dtObj.muzzleFlash) {
+            dtObj.muzzleFlash.visible = true;
+            dtObj.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+          }
+          dtObj.muzzleAnchor.getWorldPosition(muzzleStart);
         } else {
-          muzzleStart.set(root.position.x, root.position.y + 3.2, root.position.z);
+          const activeTurret = idx === 0
+            ? enemy.model.frontTurretPivot
+            : enemy.model.rearTurretPivot;
+          if (activeTurret) {
+            activeTurret.localToWorld(muzzleStart);
+          } else {
+            muzzleStart.set(root.position.x, root.position.y + 3.2, root.position.z);
+          }
         }
 
         const scaledDamage = Math.max(1, Math.round(cfg.attackDamage * (enemy.dmgMultiplier ?? 1)));
@@ -2476,7 +2927,7 @@ export function createEnemyManager({
     for (const enemy of [...enemies.values()]) {
       if (enemy.flashTimer > 0) {
         enemy.flashTimer -= dt;
-        if (enemy.flashTimer <= 0) {
+        if (enemy.flashTimer <= 0 && !(enemy.dead && enemy.model.isArticulatedVehicle)) {
           for (const mat of enemy.model.flashMaterials) {
             mat.emissive.setHex(0x000000);
             mat.emissiveIntensity = 0;
@@ -2493,7 +2944,7 @@ export function createEnemyManager({
       } else if (enemy.kind === 'boat' || enemy.kind === 'landing_craft') {
         updateVessel(enemy, dt, elapsed);
       } else if (enemy.kind === 'jeep' || enemy.kind === 'tank' || enemy.kind === 'siege_tank') {
-        updateGroundVehicle(enemy, dt);
+        updateGroundVehicle(enemy, dt, elapsed);
       } else if (enemy.kind === 'helicopter') {
         updateHelicopter(enemy, dt, elapsed);
       } else if (enemy.kind === 'patrol_warship' || enemy.kind === 'armed_warship') {
@@ -2541,6 +2992,7 @@ export function createEnemyManager({
       root.position.y -= dt * 9.5;
       root.rotation.z += dt * 3.8;
       root.rotation.x = t * 0.65;
+      emitSinkOrCrashSmoke(enemy, dt, 0.1, 1.0);
       if (t >= 1 || root.position.y < -1.5) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2586,6 +3038,7 @@ export function createEnemyManager({
       root.position.y -= dt * 11.0;
       root.rotation.z += dt * 3.5;
       root.rotation.x = t * 0.55;
+      emitSinkOrCrashSmoke(enemy, dt, 0.1, 1.25);
       if (t >= 1 || root.position.y < -1.5) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2675,9 +3128,11 @@ export function createEnemyManager({
     if (enemy.dead) {
       enemy.sinkTimer += dt;
       const t = Math.min(1, enemy.sinkTimer / cfg.sinkDuration);
-      root.position.y = -t * 8.5;
-      root.rotation.z = t * 0.25;
-      root.rotation.x = -t * 0.14;
+      const b = enemy.model.buoyancy;
+      root.position.y = -t * (b ? b.sinkDepth : 8.5);
+      root.rotation.z = t * (b ? b.sinkRoll : 0.25);
+      root.rotation.x = t * (b ? b.sinkPitch : -0.14);
+      emitSinkOrCrashSmoke(enemy, dt, 3.6, 2.0);
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -2685,7 +3140,7 @@ export function createEnemyManager({
       return;
     }
 
-    root.position.y = sampleWaterY(root.position.x, root.position.z, elapsed, cfg.bobAmp, cfg.bobSpeed, 0);
+    applyWaveBuoyancy(enemy, dt, elapsed);
 
     if (enemy.state === 'approaching') {
       root.position.z += cfg.approachSpeed * dt;
@@ -2734,12 +3189,32 @@ export function createEnemyManager({
         if (t.destroyed) continue;
 
         t.pivot.rotation.y = worldAimYaw - root.rotation.y;
+        if (t.recoilGroup && t.recoil > 0) {
+          t.recoil = Math.max(0, t.recoil - dt * 4.0);
+          t.recoilGroup.position.z = t.baseRecoilZ - t.recoil;
+        }
+        if (t.flashTimer > 0) {
+          t.flashTimer -= dt;
+          if (t.flashTimer <= 0 && t.muzzleFlash) {
+            t.muzzleFlash.visible = false;
+          }
+        }
         if (enemy.state === 'patrolling' || root.position.z > -82) {
           t.fireCooldown -= dt;
           if (t.fireCooldown <= 0) {
             t.fireCooldown = cfg.turretFireInterval;
             const muzzleStart = new THREE.Vector3(0, 0.15, 4.4);
-            t.pivot.localToWorld(muzzleStart);
+            if (t.muzzleAnchor) {
+              t.recoil = 0.54;
+              t.flashTimer = 0.16;
+              if (t.muzzleFlash) {
+                t.muzzleFlash.visible = true;
+                t.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+              }
+              t.muzzleAnchor.getWorldPosition(muzzleStart);
+            } else {
+              t.pivot.localToWorld(muzzleStart);
+            }
             const scaledTurretDmg = Math.max(1, Math.round(cfg.turretDamage * (enemy.dmgMultiplier ?? 1)));
             const troopHit = onTroopShot ? onTroopShot(scaledTurretDmg) : null;
             const end = troopHit
