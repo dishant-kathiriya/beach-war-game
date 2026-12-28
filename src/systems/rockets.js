@@ -45,6 +45,7 @@ export function createRocketSystem({
   ocean,
   enemies,
   particles,
+  onDetonate,
 }) {
   const cfg = ROCKET_CONFIG;
   const rocketGroup = new THREE.Group();
@@ -132,6 +133,7 @@ export function createRocketSystem({
     if (particles && particles.emitBigExplosion) {
       particles.emitBigExplosion(blastPos, 1.45, { shake: 0.22 });
     }
+    if (onDetonate) onDetonate(blastPos);
     if (blastPos.z <= -28 && particles && particles.emitWaterSpray) {
       particles.emitWaterSpray(blastPos, 1.5);
     }

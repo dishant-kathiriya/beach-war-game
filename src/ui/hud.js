@@ -7,12 +7,16 @@ export function createHud({
   onRestart,
   onNextLevel,
   onReturnToLevels,
+  onReturnToMainMenu,
   onOpenUpgrades,
+  onTogglePause,
+  onToggleMute,
   onStartEarly,
   onRocketClick,
   onAirStrikeClick,
   onQualityChange,
   initialQuality = 'medium',
+  initialMuted = false,
 } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
@@ -41,12 +45,18 @@ export function createHud({
         <span class="base-health-value" id="hud-base-value">100/100</span>
       </div>
 
-      <div class="wave-panel" id="hud-wave-panel">
-        <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
-        <div class="wave-meta">
-          <span class="wave-title" id="hud-wave-title">WAVE 1/20</span>
-          <span class="wave-sub" id="hud-wave-sub">0 left</span>
+      <div class="wave-panel-group">
+        <div class="wave-panel" id="hud-wave-panel">
+          <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
+          <div class="wave-meta">
+            <span class="wave-title" id="hud-wave-title">WAVE 1/20</span>
+            <span class="wave-sub" id="hud-wave-sub">0 left</span>
+          </div>
         </div>
+        <button type="button" class="pause-icon-btn" id="hud-mute-btn" title="Mute / Unmute">${initialMuted ? '🔇' : '🔊'}</button>
+        <button type="button" class="pause-icon-btn" id="hud-pause-btn" title="Pause (P)">
+          <img src="/assets/icons/pause.svg" alt="Pause" class="hud-icon" />
+        </button>
       </div>
     </div>
 
@@ -136,6 +146,21 @@ export function createHud({
       </div>
     </div>
 
+    <div class="gameover-overlay" id="hud-pause" hidden>
+      <div class="gameover-card pause-card">
+        <img src="/assets/icons/pause.svg" alt="" class="gameover-icon" />
+        <h1 class="pause-title">PAUSED</h1>
+        <p class="gameover-subtitle">Take a breather — your defence line is holding.</p>
+        <div class="pause-actions">
+          <button type="button" class="restart-btn" id="hud-resume-btn">Resume</button>
+          <button type="button" class="menu-secondary-btn" id="hud-pause-mute-btn">${initialMuted ? 'Sound: OFF' : 'Sound: ON'}</button>
+          <button type="button" class="menu-secondary-btn" id="hud-pause-retry-btn">Retry Level</button>
+          <button type="button" class="menu-secondary-btn" id="hud-pause-map-btn">Level Map</button>
+          <button type="button" class="menu-secondary-btn" id="hud-pause-menu-btn">Main Menu</button>
+        </div>
+      </div>
+    </div>
+
     <div class="gameover-overlay" id="hud-gameover" hidden>
       <div class="gameover-card">
         <img src="/assets/icons/health.svg" alt="" class="gameover-icon" />
@@ -212,6 +237,48 @@ export function createHud({
   const ammoValue = root.querySelector('#hud-ammo-value');
   const weaponHintText = root.querySelector('#hud-weapon-hint-text');
   const reloadIcon = root.querySelector('#hud-reload-icon');
+  const pauseOverlayEl = root.querySelector('#hud-pause');
+  const pauseBtn = root.querySelector('#hud-pause-btn');
+  const muteBtn = root.querySelector('#hud-mute-btn');
+  const resumeBtn = root.querySelector('#hud-resume-btn');
+  const pauseMuteBtn = root.querySelector('#hud-pause-mute-btn');
+  const pauseRetryBtn = root.querySelector('#hud-pause-retry-btn');
+  const pauseMapBtn = root.querySelector('#hud-pause-map-btn');
+  const pauseMenuBtn = root.querySelector('#hud-pause-menu-btn');
+
+  for (const el of [pauseBtn, muteBtn, pauseOverlayEl]) {
+    if (!el) continue;
+    for (const evt of ['pointerdown', 'pointerup', 'click', 'contextmenu']) {
+      el.addEventListener(evt, (event) => {
+        event.stopPropagation();
+        if (evt === 'contextmenu') event.preventDefault();
+      });
+    }
+  }
+
+  function setMutedState(isMuted) {
+    muteBtn.textContent = isMuted ? '🔇' : '🔊';
+    pauseMuteBtn.textContent = isMuted ? 'Sound: OFF' : 'Sound: ON';
+  }
+
+  if (onTogglePause) {
+    pauseBtn.addEventListener('click', onTogglePause);
+    resumeBtn.addEventListener('click', onTogglePause);
+  }
+  if (onToggleMute) {
+    muteBtn.addEventListener('click', onToggleMute);
+    pauseMuteBtn.addEventListener('click', onToggleMute);
+  }
+  if (onRestart) {
+    pauseRetryBtn.addEventListener('click', onRestart);
+  }
+  if (onReturnToLevels) {
+    pauseMapBtn.addEventListener('click', onReturnToLevels);
+  }
+  if (onReturnToMainMenu) {
+    pauseMenuBtn.addEventListener('click', onReturnToMainMenu);
+  }
+
   const gameOverEl = root.querySelector('#hud-gameover');
   const gameOverSubtitle = root.querySelector('#hud-gameover-subtitle');
   const victoryEl = root.querySelector('#hud-victory');
@@ -557,5 +624,9 @@ export function createHud({
     }
   }
 
-  return { update, setQualitySelection, spawnMoneyPopup, updatePopups, clearPopups };
+  function setPausedVisible(paused) {
+    pauseOverlayEl.hidden = !paused;
+  }
+
+  return { update, setQualitySelection, setMutedState, setPausedVisible, spawnMoneyPopup, updatePopups, clearPopups };
 }

@@ -28,6 +28,7 @@ export function createDefaultSave() {
       upgradesByWeapon: {},
     },
     qualityId: DEFAULT_QUALITY,
+    muted: false,
   };
 }
 
@@ -125,6 +126,7 @@ function sanitizeSave(raw) {
   const qualityId = typeof raw.qualityId === 'string' && QUALITY_PRESETS[raw.qualityId]
     ? raw.qualityId
     : DEFAULT_QUALITY;
+  const muted = Boolean(raw.muted);
 
   return {
     version: SAVE_VERSION,
@@ -142,6 +144,7 @@ function sanitizeSave(raw) {
       upgradesByWeapon,
     },
     qualityId,
+    muted,
   };
 }
 

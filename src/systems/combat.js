@@ -17,6 +17,8 @@ export function createCombatSystem({
   projectiles,
   loadout,
   onHit,
+  onShot,
+  onReload,
 }) {
   const baseFov = SCENE_CONFIG.camera.fov;
   const raycaster = new THREE.Raycaster();
@@ -93,6 +95,7 @@ export function createCombatSystem({
     if (!enabled || reloading || ammo >= weapon.ammoCapacity) return;
     reloading = true;
     reloadTimer = weapon.reloadTime;
+    if (onReload) onReload();
   }
 
   function syncWeapon({ refillAmmo = true } = {}) {
@@ -293,6 +296,7 @@ export function createCombatSystem({
         damage: weapon.damage,
       });
     }
+    if (onShot) onShot(weapon.id);
 
     ammo -= 1;
     heat = Math.min(weapon.maxHeat, heat + weapon.heatPerShot);

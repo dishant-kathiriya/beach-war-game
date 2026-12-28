@@ -27,6 +27,7 @@ import { createSaveSystem } from './systems/save.js';
 import { createWaveSystem } from './systems/waves.js';
 import { createAirStrikeSystem } from './systems/airstrike.js';
 import { createRocketSystem } from './systems/rockets.js';
+import { createAudioSystem } from './systems/audio.js';
 import { createHud } from './ui/hud.js';
 import { createMenusUI } from './ui/menus.js';
 import { createShopUI } from './ui/shop.js';
@@ -38,6 +39,7 @@ function init() {
 
   const save = createSaveSystem({ allowTestSlot: import.meta.env.DEV });
   const initialSave = save.getData();
+  const audio = createAudioSystem({ initialMuted: initialSave.muted });
 
   let currentQualityId = initialSave.qualityId;
   const initialPreset = QUALITY_PRESETS[currentQualityId];
@@ -45,7 +47,12 @@ function init() {
   let activeCampaign = 1;
   let activeLevel = 1;
   let inMenu = true;
+  let paused = false;
   let isHydrating = false;
+
+  // Unlock Web Audio on first user interaction
+  window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
+  window.addEventListener('keydown', () => audio.unlock(), { once: true });
 
   const renderer = new THREE.WebGLRenderer({ antialias: rCfg.antialias });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialPreset.maxPixelRatio));
@@ -128,6 +135,7 @@ function init() {
       money: economy ? economy.getState().money : existing.money,
       loadout: loadout ? loadout.serialize() : existing.loadout,
       qualityId: currentQualityId,
+      muted: audio.isMuted(),
     };
   }
 
@@ -210,6 +218,8 @@ function init() {
     } else if (hud) {
       hud.setQualitySelection(currentQualityId);
     }
+    audio.setMuted(Boolean(data.muted));
+    if (hud) hud.setMutedState(audio.isMuted());
     combat.syncWeapon({ refillAmmo: true });
     isHydrating = false;
   }
@@ -235,6 +245,9 @@ function init() {
     onEnemyKilled({ id, kind, reward, position }) {
       if (economy.awardKill(id, reward)) {
         hud.spawnMoneyPopup(position, reward, kind);
+        const isBig = kind !== 'soldier';
+        audio.playKill(isBig);
+        if (isBig) audio.playExplosion(1.1);
       }
     },
   });
@@ -250,6 +263,12 @@ function init() {
     enemies,
     projectiles,
     loadout,
+    onShot(weaponId) {
+      audio.playShot(weaponId);
+    },
+    onReload() {
+      audio.playReload();
+    },
   });
 
   hydrateFromSave(initialSave);
@@ -274,6 +293,9 @@ function init() {
     ocean,
     enemies,
     particles,
+    onDetonate() {
+      audio.playExplosion(1.35);
+    },
   });
 
   const waves = createWaveSystem({
@@ -285,6 +307,7 @@ function init() {
       }
     },
     onLevelComplete({ campaign, level }) {
+      audio.playVictory();
       persistProgress();
       save.markLevelCleared(campaign, level);
       if (menus) menus.refresh();
@@ -387,7 +410,35 @@ function init() {
     onBuyArmour: buyArmour,
   });
 
+  function setPaused(nextPaused) {
+    if (inMenu || baseState.gameOver || waves.getState().victory) {
+      paused = false;
+    } else {
+      paused = Boolean(nextPaused);
+    }
+    audio.setPaused(paused);
+    document.body.classList.toggle('is-paused', paused);
+    if (hud) hud.setPausedVisible(paused);
+    if (paused) combat.setEnabled(false);
+  }
+
+  function togglePause() {
+    if (inMenu || baseState.gameOver || waves.getState().victory) return;
+    audio.playClick();
+    setPaused(!paused);
+  }
+
+  function toggleMute() {
+    const nextMuted = audio.toggleMute();
+    if (hud) hud.setMutedState(nextMuted);
+    persistProgress();
+  }
+
   function clearBattlefield() {
+    paused = false;
+    audio.setPaused(false);
+    document.body.classList.remove('is-paused');
+    if (hud) hud.setPausedVisible(false);
     baseState.maxHealth = BASE_CONFIG.maxHealth;
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
@@ -460,22 +511,38 @@ function init() {
     airstrike.toggleTargeting();
   }
 
+  function returnToMainMenu() {
+    inMenu = true;
+    clearBattlefield();
+    waves.stopToMenu();
+    combat.setEnabled(false);
+    if (menus) menus.setScreen('main_menu');
+  }
+
   function launchRocketSalvo() {
-    if (inMenu) return;
+    if (inMenu || paused) return;
     const waveState = waves.getState();
     if (baseState.gameOver || waveState.victory || waveState.phase !== 'fighting') return;
-    rockets.launch(lastPointerNDC);
+    if (rockets.launch(lastPointerNDC)) {
+      audio.playRocket();
+    }
   }
 
   window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
-    if (event.code === 'KeyQ') {
+    if (event.code === 'KeyP') {
+      togglePause();
+    } else if (event.code === 'KeyQ' && !paused) {
       toggleAirStrikeTargeting();
-    } else if (event.code === 'KeyE') {
+    } else if (event.code === 'KeyE' && !paused) {
       launchRocketSalvo();
     } else if (event.code === 'Escape') {
-      airstrike.cancelTargeting();
-    } else if (!inMenu && /^Digit[1-5]$/.test(event.code)) {
+      if (airstrike.getState().targeting) {
+        airstrike.cancelTargeting();
+      } else if (!inMenu) {
+        togglePause();
+      }
+    } else if (!inMenu && !paused && /^Digit[1-5]$/.test(event.code)) {
       const idx = Number(event.code.replace('Digit', '')) - 1;
       const wId = WEAPON_ORDER[idx];
       if (wId) switchWeaponLive(wId);
@@ -504,6 +571,9 @@ function init() {
     onRestart: retryCurrentLevel,
     onNextLevel: playNextLevel,
     onReturnToLevels: returnToLevelMap,
+    onReturnToMainMenu: returnToMainMenu,
+    onTogglePause: togglePause,
+    onToggleMute: toggleMute,
     onOpenUpgrades: () => {
       clearBattlefield();
       waves.stopToMenu();
@@ -514,6 +584,7 @@ function init() {
     onAirStrikeClick: toggleAirStrikeTargeting,
     onQualityChange: (id) => setQuality(id, { persist: true }),
     initialQuality: currentQualityId,
+    initialMuted: audio.isMuted(),
   });
 
   menus = createMenusUI({
@@ -631,7 +702,7 @@ function init() {
       warningState.timer = Math.max(0, warningState.timer - dt);
     }
 
-    if (!inMenu) {
+    if (!inMenu && !paused) {
       const waveStateBefore = waves.getState();
       if (!baseState.gameOver && !waveStateBefore.victory) {
         enemies.update(dt, elapsed, { spawningEnabled: false, camera });

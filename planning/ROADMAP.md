@@ -20,4 +20,4 @@
 - [x] Step 16B: Gun upgrade screen and upgrades to level 10 (step-16.md)
 - [x] Step 17: Twin guns, rockets, paratroopers, and explosions (step-17.md)
 - [x] Step 18: Camera effects (step-18.md)
-- [ ] Step 19: Sound and finish (step-19.md)
+- [x] Step 19: Sound and finish (step-19.md)
