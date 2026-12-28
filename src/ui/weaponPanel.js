@@ -31,6 +31,7 @@ export function createWeaponPanel({ onSelectWeapon } = {}) {
     btn.dataset.weaponId = id;
     btn.innerHTML = `
       <span class="ws-key">${hotkey}</span>
+      ${w.image ? `<img src="${w.image}" alt="" class="ws-thumb" />` : ''}
       <span class="ws-meta">
         <span class="ws-name">${label}</span>
         <span class="ws-status" data-role="status"></span>

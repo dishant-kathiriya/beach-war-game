@@ -2,24 +2,28 @@ export const CAMPAIGN_THEMES = {
   beach: {
     id: 'beach',
     label: 'Beach',
+    image: '/assets/images/theme-beach.jpg',
     badgeColor: '#ffd27a',
     accentBg: 'rgba(255, 210, 122, 0.16)',
   },
   desert: {
     id: 'desert',
     label: 'Desert',
+    image: '/assets/images/theme-desert.jpg',
     badgeColor: '#f4a261',
     accentBg: 'rgba(244, 162, 97, 0.18)',
   },
   snow: {
     id: 'snow',
     label: 'Snow',
+    image: '/assets/images/theme-snow.jpg',
     badgeColor: '#a8dfff',
     accentBg: 'rgba(168, 223, 255, 0.16)',
   },
   harbor: {
     id: 'harbor',
     label: 'Harbor',
+    image: '/assets/images/theme-harbor.jpg',
     badgeColor: '#98c3a5',
     accentBg: 'rgba(152, 195, 165, 0.16)',
   },

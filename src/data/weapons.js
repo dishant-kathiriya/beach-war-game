@@ -2,6 +2,7 @@ export const WEAPONS = {
   light_mg: {
     id: 'light_mg',
     name: 'Light MG',
+    image: '/assets/images/weapon-light-mg.jpg',
     price: 0,
     strength: 'Balanced starter',
     damage: 10,
@@ -34,6 +35,7 @@ export const WEAPONS = {
   heavy_mg: {
     id: 'heavy_mg',
     name: 'Heavy MG',
+    image: '/assets/images/weapon-heavy-mg.jpg',
     price: 800,
     strength: 'Boats and jeeps',
     damage: 28,
@@ -68,6 +70,7 @@ export const WEAPONS = {
     name: 'Minigun',
     shortLabel: 'Minigun',
     hotkey: '3',
+    image: '/assets/images/weapon-minigun.jpg',
     price: 2000,
     strength: 'Crowds of soldiers',
     damage: 9,
@@ -102,6 +105,7 @@ export const WEAPONS = {
     name: 'Twin MG',
     shortLabel: 'Twin MG',
     hotkey: '4',
+    image: '/assets/images/weapon-twin-mg.jpg',
     price: 1400,
     strength: 'Dual-barrel rapid suppression',
     damage: 18,
@@ -136,6 +140,7 @@ export const WEAPONS = {
     name: 'Autocannon',
     shortLabel: 'Autocannon',
     hotkey: '5',
+    image: '/assets/images/weapon-autocannon.jpg',
     price: 3500,
     strength: 'Vehicles and tanks',
     damage: 70,
@@ -169,6 +174,7 @@ export const WEAPONS = {
   stormbreak_twin: {
     id: 'stormbreak_twin',
     name: 'Stormbreak Twin',
+    image: '/assets/images/weapon-twin-mg.jpg',
     price: 5200,
     unlockCampaign: 5,
     strength: 'Twin heavy coastal defence',
@@ -202,6 +208,7 @@ export const WEAPONS = {
   vanguard_rotary: {
     id: 'vanguard_rotary',
     name: 'Vanguard Rotary',
+    image: '/assets/images/weapon-minigun.jpg',
     price: 8500,
     unlockCampaign: 10,
     strength: 'High-volume storm rotary',
@@ -235,6 +242,7 @@ export const WEAPONS = {
   ironcrest_cannon: {
     id: 'ironcrest_cannon',
     name: 'Ironcrest Cannon',
+    image: '/assets/images/weapon-autocannon.jpg',
     price: 13000,
     unlockCampaign: 15,
     strength: 'Heavy armour piercer',
@@ -268,6 +276,7 @@ export const WEAPONS = {
   tidefall_flak: {
     id: 'tidefall_flak',
     name: 'Tidefall Flak',
+    image: '/assets/images/weapon-heavy-mg.jpg',
     price: 19500,
     unlockCampaign: 20,
     strength: 'Air and naval shredder',
@@ -301,6 +310,7 @@ export const WEAPONS = {
   solstice_railgun: {
     id: 'solstice_railgun',
     name: 'Solstice Railgun',
+    image: '/assets/images/weapon-autocannon.jpg',
     price: 28000,
     unlockCampaign: 25,
     strength: 'Apex coastal rail turret',

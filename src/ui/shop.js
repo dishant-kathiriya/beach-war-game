@@ -102,8 +102,8 @@ export function createShopUI({
       const card = document.createElement('div');
       card.className = equipped ? 'shop-item is-equipped' : 'shop-item';
       card.innerHTML = `
+        ${w.image ? `<div class="shop-weapon-thumb-wrap"><img src="${w.image}" alt="${w.name}" class="shop-weapon-thumb" loading="lazy" /></div>` : ''}
         <div class="shop-item-top">
-          <img src="/assets/icons/ammo.svg" alt="" class="shop-item-icon" />
           <div class="shop-item-title">${w.name}</div>
         </div>
         <div class="shop-item-stats">

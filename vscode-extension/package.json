@@ -1,0 +1,57 @@
+{
+  "name": "sea-beach-security",
+  "displayName": "Sea Beach Security",
+  "description": "Play Sea Beach Security — a 3D Three.js wave-based coastal defence game — right inside VS Code or Antigravity.",
+  "version": "0.1.0",
+  "publisher": "dishant-kathiriya",
+  "license": "MIT",
+  "icon": "icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "keywords": [
+    "game",
+    "threejs",
+    "3d",
+    "beach",
+    "defence"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:seaBeachSecurity.play",
+    "onView:seaBeachSecurity.launcher"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "seaBeachSecurity.play",
+        "title": "Sea Beach Security: Play Game"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "seaBeachSecurity",
+          "title": "Sea Beach Security",
+          "icon": "icon-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "seaBeachSecurity": [
+        {
+          "type": "webview",
+          "id": "seaBeachSecurity.launcher",
+          "name": "Play"
+        }
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dishant-kathiriya/beach-war-game"
+  }
+}

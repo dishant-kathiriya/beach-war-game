@@ -28,3 +28,7 @@ Thumbs.db
 Toon Shooter Game Kit*.zip
 sea_beach_security_batch1.zip
 sea_beach_security_complete_asset_pack.zip
+
+# Built VS Code extension output
+vscode-extension/media/
+*.vsix

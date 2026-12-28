@@ -120,11 +120,14 @@ export function createUpgradeScreen({
       else if (!unlockedByCampaign) badge = `C${reqCampaign}`;
 
       btn.innerHTML = `
-        <div class="upg-gun-top">
-          <span class="upg-gun-name">${w.name}</span>
-          <span class="upg-gun-badge">${badge}</span>
+        ${w.image ? `<img src="${w.image}" alt="" class="upg-gun-thumb" loading="lazy" />` : ''}
+        <div class="upg-gun-info">
+          <div class="upg-gun-top">
+            <span class="upg-gun-name">${w.name}</span>
+            <span class="upg-gun-badge">${badge}</span>
+          </div>
+          <div class="upg-gun-sub">${w.strength}</div>
         </div>
-        <div class="upg-gun-sub">${w.strength}</div>
       `;
 
       btn.addEventListener('click', () => {
@@ -195,6 +198,13 @@ export function createUpgradeScreen({
     }
     topRow.appendChild(actionBtn);
     detailWrap.appendChild(topRow);
+
+    if (base.image) {
+      const heroWrap = document.createElement('div');
+      heroWrap.className = 'upg-weapon-hero';
+      heroWrap.innerHTML = `<img src="${base.image}" alt="${base.name}" class="upg-weapon-hero-img" />`;
+      detailWrap.appendChild(heroWrap);
+    }
 
     const barsBox = document.createElement('div');
     barsBox.className = 'upg-stats-box';

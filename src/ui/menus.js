@@ -17,30 +17,35 @@ export function createMenusUI({
   overlay.innerHTML = `
     <div class="menu-shell" id="menu-main" hidden>
       <div class="menu-hero-card">
-        <img src="/assets/icons/game-icon.svg" alt="" class="menu-logo-icon" />
-        <div class="menu-kicker">COASTAL DEFENCE CAMPAIGN</div>
-        <h1 class="menu-title">SEA BEACH SECURITY</h1>
-        <p class="menu-subtitle">Hold the bunker line across 25 coastal campaigns.</p>
-
-        <div class="menu-stats-row">
-          <div class="menu-stat-pill">
-            <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
-            <span id="menu-stat-money">$0</span>
-          </div>
-          <div class="menu-stat-pill">
-            <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
-            <span id="menu-stat-cleared">0 Levels Cleared</span>
-          </div>
+        <div class="menu-hero-banner" style="background-image:url('/assets/images/hero-beach.jpg')">
+          <div class="menu-hero-banner-fade"></div>
+          <img src="/assets/icons/game-icon.svg" alt="" class="menu-logo-icon" />
         </div>
+        <div class="menu-hero-body">
+          <div class="menu-kicker">COASTAL DEFENCE CAMPAIGN</div>
+          <h1 class="menu-title">SEA BEACH SECURITY</h1>
+          <p class="menu-subtitle">Hold the bunker line across 25 coastal campaigns.</p>
 
-        <div class="menu-actions">
-          <button type="button" class="menu-primary-btn" id="menu-play-btn">Play Campaign</button>
-          <button type="button" class="menu-secondary-btn" id="menu-upgrades-btn">Gun Upgrades</button>
-          <button type="button" class="menu-secondary-btn" id="menu-campaigns-btn">Campaign List</button>
-          <button type="button" class="menu-danger-btn" id="menu-reset-btn">Reset Progress</button>
+          <div class="menu-stats-row">
+            <div class="menu-stat-pill">
+              <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
+              <span id="menu-stat-money">$0</span>
+            </div>
+            <div class="menu-stat-pill">
+              <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
+              <span id="menu-stat-cleared">0 Levels Cleared</span>
+            </div>
+          </div>
+
+          <div class="menu-actions">
+            <button type="button" class="menu-primary-btn" id="menu-play-btn">Play Campaign</button>
+            <button type="button" class="menu-secondary-btn" id="menu-upgrades-btn">Gun Upgrades</button>
+            <button type="button" class="menu-secondary-btn" id="menu-campaigns-btn">Campaign List</button>
+            <button type="button" class="menu-danger-btn" id="menu-reset-btn">Reset Progress</button>
+          </div>
+
+          <div class="menu-slice-note">Playable now: Campaign 1 · Levels 1–3 · Save stored in browser</div>
         </div>
-
-        <div class="menu-slice-note">Playable now: Campaign 1 · Levels 1–3 · Save stored in browser</div>
       </div>
     </div>
 
@@ -137,15 +142,19 @@ export function createMenusUI({
       card.dataset.campaign = String(c.number);
 
       card.innerHTML = `
-        <div class="campaign-card-top">
-          <span class="campaign-num">C${c.number}</span>
-          <span class="theme-badge" style="color:${c.theme.badgeColor};background:${c.theme.accentBg}">${c.theme.label}</span>
+        <div class="campaign-thumb" style="background-image:url('${c.theme.image || ''}')">
+          <div class="campaign-card-top">
+            <span class="campaign-num">C${c.number}</span>
+            <span class="theme-badge" style="color:${c.theme.badgeColor};background:${c.theme.accentBg}">${c.theme.label}</span>
+          </div>
         </div>
-        <div class="campaign-name">${c.name}</div>
-        <div class="campaign-meta">HP/DMG ${c.difficultyMult.toFixed(2)}× · Reward ${c.rewardMult.toFixed(2)}×</div>
-        <div class="campaign-footer">
-          <span>${clearedInC}/${CAMPAIGN_CONFIG.standardLevels + 1} cleared</span>
-          <span class="campaign-status">${c.playable ? 'PLAYABLE' : 'PREVIEW'}</span>
+        <div class="campaign-card-body">
+          <div class="campaign-name">${c.name}</div>
+          <div class="campaign-meta">HP/DMG ${c.difficultyMult.toFixed(2)}× · Reward ${c.rewardMult.toFixed(2)}×</div>
+          <div class="campaign-footer">
+            <span>${clearedInC}/${CAMPAIGN_CONFIG.standardLevels + 1} cleared</span>
+            <span class="campaign-status">${c.playable ? 'PLAYABLE' : 'PREVIEW'}</span>
+          </div>
         </div>
       `;
 
