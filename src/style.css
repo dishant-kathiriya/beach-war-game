@@ -38,20 +38,38 @@ body.is-airstrike-targeting canvas {
   z-index: 10;
 }
 
-.money-panel {
+.hud-top-bar {
   position: fixed;
-  top: 18px;
-  left: 20px;
+  top: 14px;
+  left: 16px;
+  right: 16px;
   display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.hud-top-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.money-panel {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
+  height: 36px;
+  padding: 0 13px;
   border-radius: 999px;
-  background: rgba(18, 22, 30, 0.72);
-  border: 1px solid rgba(255, 210, 122, 0.34);
+  background: rgba(14, 18, 26, 0.78);
+  border: 1px solid rgba(255, 210, 122, 0.36);
   backdrop-filter: blur(6px);
   color: #ffe299;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
   transition: transform 0.14s ease, border-color 0.14s ease;
 }
 
@@ -61,25 +79,22 @@ body.is-airstrike-targeting canvas {
 }
 
 .money-value {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
   letter-spacing: 0.03em;
   font-variant-numeric: tabular-nums;
 }
 
 .quality-panel {
-  position: fixed;
-  top: 62px;
-  left: 20px;
   display: inline-flex;
   gap: 3px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(18, 22, 30, 0.72);
-  border: 1px solid rgba(255, 232, 198, 0.22);
+  background: rgba(14, 18, 26, 0.76);
+  border: 1px solid rgba(255, 232, 198, 0.24);
   backdrop-filter: blur(6px);
   pointer-events: auto;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
 }
 
 .quality-btn {
@@ -105,12 +120,12 @@ body.is-airstrike-targeting canvas {
 
 .dev-fps-badge {
   position: fixed;
-  top: 94px;
-  left: 20px;
+  top: 90px;
+  left: 16px;
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(14, 18, 24, 0.72);
-  border: 1px solid rgba(155, 224, 138, 0.4);
+  background: rgba(14, 18, 24, 0.78);
+  border: 1px solid rgba(155, 224, 138, 0.44);
   color: #a6ea94;
   font-size: 11px;
   font-weight: 800;
@@ -146,19 +161,19 @@ body.is-airstrike-targeting canvas {
 }
 
 .wave-panel {
-  position: fixed;
-  top: 18px;
-  right: 20px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 14px;
+  gap: 8px;
+  height: 36px;
+  padding: 0 13px;
   border-radius: 999px;
-  background: rgba(18, 22, 30, 0.72);
-  border: 1px solid rgba(255, 232, 198, 0.24);
+  background: rgba(14, 18, 26, 0.78);
+  border: 1px solid rgba(255, 232, 198, 0.28);
   backdrop-filter: blur(6px);
   color: #f7f1e3;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .wave-meta {
@@ -625,32 +640,32 @@ body.is-airstrike-targeting canvas {
 }
 
 .base-health-panel {
-  position: fixed;
-  top: 18px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 14px;
+  gap: 9px;
+  height: 36px;
+  min-width: 0;
+  flex: 0 1 320px;
+  padding: 0 13px;
   border-radius: 999px;
-  background: rgba(18, 22, 30, 0.7);
-  border: 1px solid rgba(255, 232, 198, 0.24);
+  background: rgba(14, 18, 26, 0.78);
+  border: 1px solid rgba(255, 232, 198, 0.28);
   backdrop-filter: blur(6px);
   color: #f7f1e3;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
   transition: border-color 0.12s ease, background 0.12s ease;
 }
 
 .base-health-panel.is-damaged {
   border-color: rgba(255, 86, 66, 0.92);
-  background: rgba(92, 22, 20, 0.8);
+  background: rgba(92, 22, 20, 0.84);
 }
 
 .hud-icon {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   display: block;
+  flex-shrink: 0;
 }
 
 .base-health-label {
@@ -658,11 +673,13 @@ body.is-airstrike-targeting canvas {
   font-weight: 700;
   letter-spacing: 0.1em;
   color: #ffe2ad;
+  flex-shrink: 0;
 }
 
 .base-health-track {
-  width: 180px;
-  height: 10px;
+  flex: 1 1 auto;
+  min-width: 48px;
+  height: 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   overflow: hidden;
@@ -690,6 +707,19 @@ body.is-airstrike-targeting canvas {
   font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 720px) {
+  .base-health-label {
+    display: none;
+  }
+  .base-health-value {
+    min-width: 46px;
+    font-size: 11px;
+  }
+  .wave-title {
+    font-size: 11px;
+  }
 }
 
 .crosshair {
@@ -1551,4 +1581,224 @@ body.is-menu .hud-overlay {
   display: flex;
   justify-content: center;
   gap: 10px;
+}
+
+/* ---- Step 16B: Gun Upgrade Screen ---- */
+
+.level-map-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.upgrade-overlay {
+  z-index: 35;
+}
+
+.upgrade-card {
+  width: min(1020px, 95vw);
+  max-height: 88vh;
+}
+
+.upgrade-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.upgrade-layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 16px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.upgrade-gun-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.upg-gun-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 232, 198, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f7f1e3;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.upg-gun-item:hover {
+  border-color: rgba(255, 224, 148, 0.6);
+}
+
+.upg-gun-item.is-selected {
+  border-color: rgba(255, 210, 122, 0.9);
+  background: rgba(255, 210, 122, 0.14);
+}
+
+.upg-gun-item.is-equipped {
+  box-shadow: inset 3px 0 0 #8ee07b;
+}
+
+.upg-gun-item.is-future-locked {
+  opacity: 0.62;
+}
+
+.upg-gun-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.upg-gun-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.upg-gun-badge {
+  font-size: 10px;
+  font-weight: 800;
+  color: #ffd27a;
+  letter-spacing: 0.05em;
+}
+
+.upg-gun-sub {
+  font-size: 11px;
+  color: rgba(247, 241, 227, 0.66);
+}
+
+.upgrade-detail {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.upg-detail-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.upg-detail-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.upg-detail-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: #fff2d6;
+}
+
+.upg-detail-desc {
+  margin-top: 2px;
+  font-size: 12px;
+  color: rgba(247, 241, 227, 0.72);
+}
+
+.upg-action-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.upg-stats-box {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 232, 198, 0.16);
+}
+
+.upg-stat-row {
+  display: grid;
+  grid-template-columns: 76px 1fr 94px;
+  align-items: center;
+  gap: 10px;
+}
+
+.upg-stat-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(247, 241, 227, 0.78);
+}
+
+.upg-stat-track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.upg-stat-preview {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(155, 232, 138, 0.42);
+  border-radius: 999px;
+}
+
+.upg-stat-fill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f4a261, #ffd27a);
+  transition: width 0.18s ease-out;
+}
+
+.upg-stat-value {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe2ad;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.upg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 10px;
+}
+
+.upg-item {
+  gap: 7px;
+}
+
+.upg-lvl-text {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffd27a;
+  font-variant-numeric: tabular-nums;
+}
+
+.upg-pips {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .upgrade-layout {
+    grid-template-columns: 1fr;
+  }
+  .upgrade-gun-list {
+    max-height: 140px;
+  }
 }

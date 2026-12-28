@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EFFECTS_CONFIG } from '../data/weapons.js';
+import { CASING_CONFIG } from '../data/postprocessing.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -15,7 +16,7 @@ function createMuzzleFlash(muzzleAnchor) {
   const coreMat = new THREE.MeshBasicMaterial({
     color: 0xfff3c4,
     transparent: true,
-    opacity: 0.95,
+    opacity: 0.9,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -23,47 +24,51 @@ function createMuzzleFlash(muzzleAnchor) {
   const outerMat = new THREE.MeshBasicMaterial({
     color: 0xff9d3b,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.72,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
 
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.62, 6), outerMat);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.48, 6), outerMat);
   cone.rotation.x = -Math.PI / 2;
-  cone.position.z = -0.3;
+  cone.position.z = -0.34;
   group.add(cone);
 
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), coreMat);
-  core.scale.set(1, 1, 1.5);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), coreMat);
+  core.scale.set(1, 1, 1.35);
+  core.position.z = -0.14;
   group.add(core);
 
-  const finGeo = new THREE.PlaneGeometry(0.46, 0.14);
+  const finGeo = new THREE.PlaneGeometry(0.32, 0.1);
   const finA = new THREE.Mesh(finGeo, outerMat);
-  finA.position.z = -0.12;
+  finA.position.z = -0.18;
   group.add(finA);
 
   const finB = new THREE.Mesh(finGeo, outerMat);
-  finB.position.z = -0.12;
+  finB.position.z = -0.18;
   finB.rotation.z = Math.PI / 2;
   group.add(finB);
 
-  const light = new THREE.PointLight(0xffbd5e, 0, 7.5);
-  light.position.set(0, 0.04, -0.22);
+  const light = new THREE.PointLight(0xffbd5e, 0, 7.0);
+  light.position.set(0, 0.04, -0.26);
   group.add(light);
 
   muzzleAnchor.add(group);
   return { group, light };
 }
 
-export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particlesRef = null) {
+export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null, particlesRef = null) {
   let ocean = oceanRef;
   let particleSys = particlesRef;
   const fxGroup = new THREE.Group();
   fxGroup.name = 'ProjectilesAndFX';
   scene.add(fxGroup);
 
-  const flash = createMuzzleFlash(muzzleAnchor);
-  let flashTimer = 0;
+  const anchors = Array.isArray(muzzleAnchorOrAnchors)
+    ? muzzleAnchorOrAnchors
+    : [muzzleAnchorOrAnchors];
+  const flashes = anchors.map((anchor) => createMuzzleFlash(anchor));
+  const flashTimers = flashes.map(() => 0);
 
   const tracerGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
   tracerGeo.rotateX(Math.PI / 2);
@@ -81,6 +86,51 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
   const particles = [];
   const ripples = [];
   const puffs = [];
+
+  // Pooled InstancedMesh brass shell casings (zero per-frame geometry/material allocation!)
+  const maxCasingsCap = CASING_CONFIG.high;
+  let activeCasingLimit = CASING_CONFIG.medium;
+  const casingGeo = new THREE.CylinderGeometry(0.012, 0.013, 0.068, 6);
+  const casingMat = new THREE.MeshStandardMaterial({
+    color: 0xd8b25c,
+    roughness: 0.28,
+    metalness: 0.9,
+  });
+  const casingMesh = new THREE.InstancedMesh(casingGeo, casingMat, maxCasingsCap);
+  casingMesh.name = 'BrassShellCasings';
+  casingMesh.count = 0;
+  casingMesh.frustumCulled = false;
+  fxGroup.add(casingMesh);
+  const casings = [];
+  const tempDummy = new THREE.Object3D();
+
+  function spawnCasing(muzzlePos, dir, barrelIndex) {
+    if (activeCasingLimit <= 0) return;
+    if (casings.length >= activeCasingLimit) {
+      casings.shift();
+    }
+    const side = barrelIndex === 0 ? -1 : 1;
+    const rightVec = new THREE.Vector3().crossVectors(dir, UP).normalize();
+    const spawnPos = muzzlePos.clone().addScaledVector(dir, -1.75).addScaledVector(rightVec, side * 0.14);
+    const vel = rightVec
+      .multiplyScalar(side * randomRange(CASING_CONFIG.speedMin, CASING_CONFIG.speedMax))
+      .add(new THREE.Vector3(0, randomRange(1.8, 3.0), randomRange(-0.4, 0.6)));
+    casings.push({
+      pos: spawnPos,
+      vel,
+      rot: new THREE.Euler(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI),
+      spin: new THREE.Vector3(randomRange(8, 16), randomRange(6, 14), randomRange(8, 16)),
+      age: 0,
+      life: randomRange(CASING_CONFIG.lifeMin, CASING_CONFIG.lifeMax),
+    });
+  }
+
+  function applyQuality(qualityId) {
+    activeCasingLimit = CASING_CONFIG[qualityId] ?? CASING_CONFIG.medium;
+    if (casings.length > activeCasingLimit) {
+      casings.length = activeCasingLimit;
+    }
+  }
 
   const colorCache = new Map();
   function getBasicMaterial(hex, opacity = 1, additive = false) {
@@ -191,7 +241,9 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
     }
   }
 
-  function spawnShot({ start, end, dir, hitType, hitNormal, weapon }) {
+  function spawnShot({ start, end, dir, hitType, hitNormal, weapon, barrelIndex = 0 }) {
+    const fIdx = flashes.length > 0 ? barrelIndex % flashes.length : 0;
+    const flash = flashes[fIdx];
     flash.group.visible = true;
     flash.group.rotation.z = Math.random() * Math.PI * 2;
     const s = weapon.muzzleFlashScale * randomRange(0.85, 1.2);
@@ -199,10 +251,11 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
     flash.light.color.setHex(weapon.muzzleLightColor);
     flash.light.intensity = weapon.muzzleLightIntensity;
     flash.light.distance = weapon.muzzleLightDistance;
-    flashTimer = weapon.muzzleFlashDuration;
+    flashTimers[fIdx] = weapon.muzzleFlashDuration;
     if (particleSys && particleSys.emitMuzzleSmoke) {
       particleSys.emitMuzzleSmoke(start, dir);
     }
+    spawnCasing(start, dir, fIdx);
 
     const distance = start.distanceTo(end);
     const mesh = new THREE.Mesh(
@@ -253,30 +306,33 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
     const mat = new THREE.MeshBasicMaterial({
       color: EFFECTS_CONFIG.water.rippleColor,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.36,
       depthWrite: false,
     });
     const wakeY = y !== undefined
-      ? y + 0.08
-      : (ocean && ocean.getWaterHeight ? ocean.getWaterHeight(x, z) + 0.08 : 0.08);
-    const puff = new THREE.Mesh(puffGeo, mat);
-    puff.position.set(x, wakeY, z);
-    puff.scale.set(0.65, 0.14, 0.65);
-    fxGroup.add(puff);
-    puffs.push({
-      mesh: puff,
+      ? y + 0.04
+      : (ocean && ocean.getWaterHeight ? ocean.getWaterHeight(x, z) + 0.04 : 0.04);
+    const ring = new THREE.Mesh(rippleGeo, mat);
+    ring.position.set(x, wakeY, z);
+    ring.scale.setScalar(0.85);
+    fxGroup.add(ring);
+    ripples.push({
+      mesh: ring,
       age: 0,
-      life: 0.55,
-      baseSize: 0.65,
+      life: 0.65,
+      endScale: 2.35,
+      startOpacity: 0.36,
     });
   }
 
   function update(dt) {
-    if (flashTimer > 0) {
-      flashTimer -= dt;
-      if (flashTimer <= 0) {
-        flash.group.visible = false;
-        flash.light.intensity = 0;
+    for (let i = 0; i < flashes.length; i++) {
+      if (flashTimers[i] > 0) {
+        flashTimers[i] -= dt;
+        if (flashTimers[i] <= 0) {
+          flashes[i].group.visible = false;
+          flashes[i].light.intensity = 0;
+        }
       }
     }
 
@@ -334,12 +390,46 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
       pf.mesh.position.y += dt * 0.7;
       pf.mesh.material.opacity = 0.52 * (1 - t);
     }
+
+    // Update pooled brass shell casings
+    for (let i = casings.length - 1; i >= 0; i--) {
+      const c = casings[i];
+      c.age += dt;
+      if (c.age >= c.life) {
+        casings.splice(i, 1);
+        continue;
+      }
+      c.vel.y -= CASING_CONFIG.gravity * dt;
+      c.pos.addScaledVector(c.vel, dt);
+      if (c.pos.y < CASING_CONFIG.deckY) {
+        c.pos.y = CASING_CONFIG.deckY;
+        c.vel.y = -c.vel.y * 0.36;
+        c.vel.x *= 0.65;
+        c.vel.z *= 0.65;
+        c.spin.multiplyScalar(0.55);
+      }
+      c.rot.x += c.spin.x * dt;
+      c.rot.y += c.spin.y * dt;
+      c.rot.z += c.spin.z * dt;
+    }
+    casingMesh.count = casings.length;
+    for (let i = 0; i < casings.length; i++) {
+      const c = casings[i];
+      tempDummy.position.copy(c.pos);
+      tempDummy.rotation.copy(c.rot);
+      tempDummy.scale.setScalar(c.age > c.life * 0.8 ? 1 - (c.age - c.life * 0.8) / (c.life * 0.2) : 1);
+      tempDummy.updateMatrix();
+      casingMesh.setMatrixAt(i, tempDummy.matrix);
+    }
+    if (casings.length > 0) casingMesh.instanceMatrix.needsUpdate = true;
   }
 
   function reset() {
-    flashTimer = 0;
-    flash.group.visible = false;
-    flash.light.intensity = 0;
+    for (let i = 0; i < flashes.length; i++) {
+      flashTimers[i] = 0;
+      flashes[i].group.visible = false;
+      flashes[i].light.intensity = 0;
+    }
 
     for (const tr of tracers) fxGroup.remove(tr.mesh);
     tracers.length = 0;
@@ -358,6 +448,8 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
       pf.mesh.material.dispose();
     }
     puffs.length = 0;
+    casings.length = 0;
+    casingMesh.count = 0;
   }
 
   function setOcean(nextOcean) {
@@ -368,5 +460,15 @@ export function createProjectiles(scene, muzzleAnchor, oceanRef = null, particle
     particleSys = nextParticles;
   }
 
-  return { spawnShot, spawnSplash, spawnEnemyTracer, spawnWake, setOcean, setParticles, update, reset };
+  return {
+    spawnShot,
+    spawnSplash,
+    spawnEnemyTracer,
+    spawnWake,
+    applyQuality,
+    setOcean,
+    setParticles,
+    update,
+    reset,
+  };
 }

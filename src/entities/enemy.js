@@ -1094,6 +1094,7 @@ export function createEnemyManager({
   beach,
   ocean,
   projectiles,
+  modelLib = null,
   onBaseDamage,
   onAircraftWarning,
   onTroopShot,
@@ -1160,9 +1161,38 @@ export function createEnemyManager({
 
     const cfg = ENEMIES[typeId];
     const id = nextId++;
-    const model = typeId === 'heavy_gunner'
-      ? createHeavyGunnerModel(cfg, id)
-      : createSoldierModel(cfg, id);
+    let model;
+    if (typeId === 'heavy_gunner') {
+      model = createHeavyGunnerModel(cfg, id);
+    } else if (modelLib && modelLib.isEnemySoldierReady()) {
+      const animated = modelLib.instantiateEnemySoldier();
+      if (animated) {
+        const root = new THREE.Group();
+        root.name = `RifleSoldierGLTF_${id}`;
+        root.add(animated.scene);
+
+        // Keep exact invisible hitbox so raycast hit detection & tracer stops are unchanged!
+        const hitbox = makeHitbox(cfg, id, 'enemy');
+        root.add(hitbox);
+
+        const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+        root.add(healthBar.group);
+
+        model = {
+          root,
+          hitbox,
+          leftLegPivot: null,
+          rightLegPivot: null,
+          healthBar,
+          flashMaterials: animated.flashMaterials,
+          anim: animated,
+        };
+      } else {
+        model = createSoldierModel(cfg, id);
+      }
+    } else {
+      model = createSoldierModel(cfg, id);
+    }
 
     const startX = clampXToTurretArc(dropX, dropZ, cfg.yawSafetyFactor);
     const rawGroundY = beach.getGroundHeight(startX, dropZ);
@@ -1652,6 +1682,9 @@ export function createEnemyManager({
     for (const mat of enemy.model.flashMaterials) {
       mat.dispose();
     }
+    if (enemy.model.anim && enemy.model.anim.dispose) {
+      enemy.model.anim.dispose();
+    }
     if (enemy.model.burnerMat) {
       enemy.model.burnerMat.dispose();
     }
@@ -1722,6 +1755,9 @@ export function createEnemyManager({
     enemy.hp = Math.max(0, enemy.hp - finalDamage);
     enemy.flashTimer = ENEMY_HIT_FX.hitFlashDuration;
     enemy.model.healthBar.setRatio(enemy.hp / enemy.maxHp);
+    if (enemy.model.anim && enemy.hp > 0 && enemy.state === 'shooting') {
+      enemy.model.anim.play('hit', { force: true });
+    }
 
     for (const mat of enemy.model.flashMaterials) {
       mat.emissive.setHex(ENEMY_HIT_FX.hitFlashColor);
@@ -1730,6 +1766,9 @@ export function createEnemyManager({
 
     if (enemy.hp <= 0) {
       enemy.dead = true;
+      if (enemy.model.anim) {
+        enemy.model.anim.play('death', { force: true });
+      }
       enemy.state =
         enemy.kind === 'boat' ||
         enemy.kind === 'landing_craft' ||
@@ -1796,11 +1835,20 @@ export function createEnemyManager({
     const root = enemy.model.root;
     const cfg = enemy.cfg;
 
+    if (enemy.model.anim) {
+      enemy.model.anim.mixer.update(dt);
+    }
+
     if (enemy.dead) {
       enemy.stateTimer += dt;
-      const t = Math.min(1, enemy.stateTimer / cfg.deathFadeDuration);
-      root.rotation.x = -t * (Math.PI * 0.48);
-      root.position.y -= dt * 0.35;
+      const fadeDur = enemy.model.anim ? 1.15 : cfg.deathFadeDuration;
+      const t = Math.min(1, enemy.stateTimer / fadeDur);
+      if (!enemy.model.anim) {
+        root.rotation.x = -t * (Math.PI * 0.48);
+        root.position.y -= dt * 0.35;
+      } else if (t > 0.7) {
+        root.position.y -= dt * 0.45;
+      }
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
@@ -1815,8 +1863,12 @@ export function createEnemyManager({
 
       if (dist <= 0.15) {
         enemy.state = 'shooting';
-        enemy.model.leftLegPivot.rotation.x = 0;
-        enemy.model.rightLegPivot.rotation.x = 0;
+        if (enemy.model.anim) {
+          enemy.model.anim.play('shoot');
+        } else {
+          enemy.model.leftLegPivot.rotation.x = 0;
+          enemy.model.rightLegPivot.rotation.x = 0;
+        }
       } else {
         const step = Math.min(dist, cfg.moveSpeed * dt);
         const nx = dx / dist;
@@ -1825,10 +1877,14 @@ export function createEnemyManager({
         root.position.z += nz * step;
         root.rotation.y = Math.atan2(nx, nz);
 
-        enemy.walkPhase += dt * cfg.walkSwingSpeed;
-        const swing = Math.sin(enemy.walkPhase) * cfg.walkSwingAmp;
-        enemy.model.leftLegPivot.rotation.x = swing;
-        enemy.model.rightLegPivot.rotation.x = -swing;
+        if (enemy.model.anim) {
+          enemy.model.anim.play('walk');
+        } else {
+          enemy.walkPhase += dt * cfg.walkSwingSpeed;
+          const swing = Math.sin(enemy.walkPhase) * cfg.walkSwingAmp;
+          enemy.model.leftLegPivot.rotation.x = swing;
+          enemy.model.rightLegPivot.rotation.x = -swing;
+        }
       }
 
       const rawGroundY = beach.getGroundHeight(root.position.x, root.position.z);

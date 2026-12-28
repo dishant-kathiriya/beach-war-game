@@ -34,6 +34,7 @@ export function createSky() {
       uCloudCoverage: { value: CLOUD_CONFIG.coverage },
       uCloudDensity: { value: CLOUD_CONFIG.density },
       uSilverLining: { value: CLOUD_CONFIG.silverLiningStrength },
+      uDirectOutput: { value: 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vWorldDirection;
@@ -63,6 +64,7 @@ export function createSky() {
       uniform float uCloudCoverage;
       uniform float uCloudDensity;
       uniform float uSilverLining;
+      uniform float uDirectOutput;
 
       varying vec3 vWorldDirection;
 
@@ -157,8 +159,10 @@ export function createSky() {
         color = mix(color, uHorizonColor * 0.72, belowHorizon);
 
         gl_FragColor = vec4(color, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
+        if (uDirectOutput > 0.5) {
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
       }
     `,
   });
@@ -172,9 +176,13 @@ export function createSky() {
     material.uniforms.uVaporStrength.value = q.vaporStrength;
   }
 
+  function setDirectOutput(direct) {
+    material.uniforms.uDirectOutput.value = direct ? 1.0 : 0.0;
+  }
+
   function update(elapsed) {
     material.uniforms.uTime.value = elapsed;
   }
 
-  return { mesh, applyQuality, update };
+  return { mesh, applyQuality, setDirectOutput, update };
 }

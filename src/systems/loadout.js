@@ -1,12 +1,16 @@
 import {
+  ALL_WEAPON_ORDER,
   SKINS,
   UPGRADE_CONFIG,
   WEAPONS,
-  WEAPON_ORDER,
 } from '../data/weapons.js';
 
 function makeEmptyUpgrades() {
-  return { barrel: 0, cooling: 0, ammo: 0, scope: 0 };
+  return { damage: 0, fireRate: 0, cooling: 0, ammo: 0, scope: 0 };
+}
+
+function getMaxLevelForKey(upgradeKey) {
+  return UPGRADE_CONFIG[upgradeKey]?.maxLevel ?? UPGRADE_CONFIG.maxLevel;
 }
 
 export function createLoadoutSystem({ turret } = {}) {
@@ -17,7 +21,7 @@ export function createLoadoutSystem({ turret } = {}) {
   let equippedSkinId = 'standard';
 
   const upgradesByWeapon = {};
-  for (const id of WEAPON_ORDER) {
+  for (const id of ALL_WEAPON_ORDER) {
     upgradesByWeapon[id] = makeEmptyUpgrades();
   }
 
@@ -30,7 +34,10 @@ export function createLoadoutSystem({ turret } = {}) {
     const lvl = getUpgrades(base.id);
 
     const damage = Math.round(
-      base.damage * (1 + UPGRADE_CONFIG.barrel.bonusPerLevel * lvl.barrel),
+      base.damage * (1 + UPGRADE_CONFIG.damage.bonusPerLevel * lvl.damage),
+    );
+    const shotsPerSecond = Number(
+      (base.shotsPerSecond * (1 + UPGRADE_CONFIG.fireRate.bonusPerLevel * lvl.fireRate)).toFixed(1),
     );
     const heatPerShot =
       base.heatPerShot * Math.pow(1 - UPGRADE_CONFIG.cooling.heatReductionPerLevel, lvl.cooling);
@@ -47,6 +54,7 @@ export function createLoadoutSystem({ turret } = {}) {
     return {
       ...base,
       damage,
+      shotsPerSecond,
       heatPerShot,
       ammoCapacity,
       baseSpread: base.baseSpread * spreadScale,
@@ -77,9 +85,15 @@ export function createLoadoutSystem({ turret } = {}) {
 
     if (turret.scaleTargets && weapon.modelScale) {
       const { barrel, shroud, muzzle } = weapon.modelScale;
-      turret.scaleTargets.barrel.scale.set(barrel[0], barrel[2], barrel[1]);
-      turret.scaleTargets.shroud.scale.set(shroud[0], shroud[2], shroud[1]);
-      turret.scaleTargets.muzzle.scale.set(muzzle[0], muzzle[2], muzzle[1]);
+      if (turret.scaleTargets.barrels) {
+        for (const mesh of turret.scaleTargets.barrels) mesh.scale.set(barrel[0], barrel[2], barrel[1]);
+        for (const mesh of turret.scaleTargets.shrouds) mesh.scale.set(shroud[0], shroud[2], shroud[1]);
+        for (const mesh of turret.scaleTargets.muzzles) mesh.scale.set(muzzle[0], muzzle[2], muzzle[1]);
+      } else {
+        turret.scaleTargets.barrel.scale.set(barrel[0], barrel[2], barrel[1]);
+        turret.scaleTargets.shroud.scale.set(shroud[0], shroud[2], shroud[1]);
+        turret.scaleTargets.muzzle.scale.set(muzzle[0], muzzle[2], muzzle[1]);
+      }
     }
   }
 
@@ -105,15 +119,17 @@ export function createLoadoutSystem({ turret } = {}) {
   function getUpgradeCost(weaponId, upgradeKey) {
     const cfg = UPGRADE_CONFIG[upgradeKey];
     const lvl = getUpgrades(weaponId)[upgradeKey];
-    if (!cfg || lvl === undefined || lvl >= UPGRADE_CONFIG.maxLevel) return null;
-    return cfg.costs[lvl];
+    const maxLvl = getMaxLevelForKey(upgradeKey);
+    if (!cfg || lvl === undefined || lvl >= maxLvl) return null;
+    return cfg.costs[lvl] ?? null;
   }
 
   function applyUpgrade(weaponId, upgradeKey) {
     if (!ownedWeapons.has(weaponId)) return false;
     const lvlMap = upgradesByWeapon[weaponId];
+    const maxLvl = getMaxLevelForKey(upgradeKey);
     if (!lvlMap || lvlMap[upgradeKey] === undefined) return false;
-    if (lvlMap[upgradeKey] >= UPGRADE_CONFIG.maxLevel) return false;
+    if (lvlMap[upgradeKey] >= maxLvl) return false;
     lvlMap[upgradeKey] += 1;
     return true;
   }
@@ -139,7 +155,7 @@ export function createLoadoutSystem({ turret } = {}) {
 
   function serialize() {
     const upgOut = {};
-    for (const id of WEAPON_ORDER) {
+    for (const id of ALL_WEAPON_ORDER) {
       upgOut[id] = { ...getUpgrades(id) };
     }
     return {
@@ -174,15 +190,20 @@ export function createLoadoutSystem({ turret } = {}) {
       ? saved.equippedSkinId
       : 'standard';
 
-    for (const id of WEAPON_ORDER) {
+    for (const id of ALL_WEAPON_ORDER) {
       const next = makeEmptyUpgrades();
       const src = saved && saved.upgradesByWeapon ? saved.upgradesByWeapon[id] : null;
       if (src && typeof src === 'object') {
         for (const key of Object.keys(next)) {
           const val = Number(src[key]);
           if (Number.isInteger(val) && val >= 0) {
-            next[key] = Math.min(UPGRADE_CONFIG.maxLevel, val);
+            next[key] = Math.min(getMaxLevelForKey(key), val);
           }
+        }
+        // Migrate legacy Step 6A "barrel" damage upgrade smoothly into "damage"
+        const legacyBarrel = Number(src.barrel);
+        if (Number.isInteger(legacyBarrel) && legacyBarrel > next.damage) {
+          next.damage = Math.min(getMaxLevelForKey('damage'), legacyBarrel);
         }
       }
       upgradesByWeapon[id] = next;
@@ -200,7 +221,7 @@ export function createLoadoutSystem({ turret } = {}) {
     ownedSkins.add('standard');
     equippedSkinId = 'standard';
 
-    for (const id of WEAPON_ORDER) {
+    for (const id of ALL_WEAPON_ORDER) {
       upgradesByWeapon[id] = makeEmptyUpgrades();
     }
 

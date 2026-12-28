@@ -1,5 +1,10 @@
 # Step 16: Campaigns, progression, and menus
 
+> **Status:**
+> - **Step 16A** (campaigns, Levels 1–3, main menu, campaign list, level map, separate real/test browser saves): **DONE**
+> - **Step 16A-Art** (animated soldier `.glb` & large twin machine guns): **Next** — see [step-16a-art.md](step-16a-art.md)
+> - **Step 16B** (gun upgrade screen & upgrades to level 10): **DONE**
+
 ## Goal
 Replace the single 20-wave mode with **25 data-driven campaigns** generated from formulas (not separate per-campaign code). **Build Campaign 1, Levels 1–3 first** and verify before unlocking the rest.
 

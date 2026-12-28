@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { SCENE_CONFIG } from '../data/scene.js';
+import { TWIN_TURRET_CONFIG } from '../data/models.js';
 
 export function createPlayerTurret() {
   const cfg = SCENE_CONFIG.turret;
   const c = cfg.colors;
+  const tCfg = TWIN_TURRET_CONFIG;
 
   const root = new THREE.Group();
   root.name = 'PlayerTurretRoot';
@@ -11,32 +13,32 @@ export function createPlayerTurret() {
 
   const darkSteelMat = new THREE.MeshStandardMaterial({
     color: c.darkSteel,
-    roughness: 0.48,
-    metalness: 0.65,
+    roughness: 0.44,
+    metalness: 0.72,
   });
 
   const gunmetalMat = new THREE.MeshStandardMaterial({
     color: c.gunmetal,
-    roughness: 0.38,
-    metalness: 0.72,
+    roughness: 0.34,
+    metalness: 0.78,
   });
 
   const oliveMat = new THREE.MeshStandardMaterial({
     color: c.oliveDrab,
-    roughness: 0.68,
-    metalness: 0.28,
+    roughness: 0.74,
+    metalness: 0.12,
   });
 
   const shieldMat = new THREE.MeshStandardMaterial({
     color: c.shield,
-    roughness: 0.62,
-    metalness: 0.42,
+    roughness: 0.72,
+    metalness: 0.2,
   });
 
   const brassMat = new THREE.MeshStandardMaterial({
     color: c.brass,
-    roughness: 0.35,
-    metalness: 0.8,
+    roughness: 0.3,
+    metalness: 0.86,
   });
 
   const gripMat = new THREE.MeshStandardMaterial({
@@ -45,15 +47,21 @@ export function createPlayerTurret() {
     metalness: 0.08,
   });
 
-  // Fixed tripod base anchored to the bunker deck
+  const sightGlassMat = new THREE.MeshBasicMaterial({
+    color: 0xffe49e,
+    transparent: true,
+    opacity: 0.85,
+  });
+
+  // Heavy fixed pedestal + reinforced tripod anchored to the bunker deck
   const tripodGroup = new THREE.Group();
   tripodGroup.name = 'TurretTripod';
 
-  const hubY = cfg.pivotHeight - 0.18;
+  const hubY = cfg.pivotHeight - 0.2;
   const legSpecs = [
-    { foot: [0, 0, -0.82] },
-    { foot: [-0.72, 0, 0.56] },
-    { foot: [0.72, 0, 0.56] },
+    { foot: [0, 0, -0.92] },
+    { foot: [-0.82, 0, 0.62] },
+    { foot: [0.82, 0, 0.62] },
   ];
 
   const legHub = new THREE.Vector3(0, hubY, 0);
@@ -64,8 +72,10 @@ export function createPlayerTurret() {
     const dir = new THREE.Vector3().subVectors(legHub, foot);
     const length = dir.length();
 
-    const legGeo = new THREE.CylinderGeometry(0.036, 0.044, length, 8);
-    const leg = new THREE.Mesh(legGeo, oliveMat);
+    const leg = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.06, length, 8),
+      oliveMat,
+    );
     leg.position.copy(foot).addScaledVector(dir, 0.5);
     leg.quaternion.setFromUnitVectors(upVec, dir.clone().normalize());
     leg.castShadow = true;
@@ -73,33 +83,33 @@ export function createPlayerTurret() {
     tripodGroup.add(leg);
 
     const footPad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.075, 0.085, 0.04, 8),
+      new THREE.CylinderGeometry(0.11, 0.13, 0.05, 8),
       darkSteelMat,
     );
-    footPad.position.set(foot.x, 0.02, foot.z);
+    footPad.position.set(foot.x, 0.025, foot.z);
     footPad.receiveShadow = true;
     tripodGroup.add(footPad);
   }
 
-  const hubRing = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.14, 0.16, 0.12, 12),
+  const baseRing = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.28, 0.16, 14),
     darkSteelMat,
   );
-  hubRing.position.set(0, hubY, 0);
-  hubRing.castShadow = true;
-  tripodGroup.add(hubRing);
+  baseRing.position.set(0, hubY, 0);
+  baseRing.castShadow = true;
+  tripodGroup.add(baseRing);
 
   const pintle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.065, 0.22, 10),
+    new THREE.CylinderGeometry(0.085, 0.1, 0.26, 12),
     gunmetalMat,
   );
-  pintle.position.set(0, hubY + 0.14, 0);
+  pintle.position.set(0, hubY + 0.16, 0);
   pintle.castShadow = true;
   tripodGroup.add(pintle);
 
   root.add(tripodGroup);
 
-  // Nested pivots prepared for Step 2 free-cursor aiming
+  // Nested pivots for free-cursor aiming (unchanged hierarchy!)
   const yawPivot = new THREE.Group();
   yawPivot.name = 'TurretYawPivot';
   yawPivot.position.set(0, cfg.pivotHeight, 0);
@@ -109,140 +119,234 @@ export function createPlayerTurret() {
   pitchPivot.name = 'TurretPitchPivot';
   yawPivot.add(pitchPivot);
 
-  // Recoil group moves along local +Z on each shot without affecting aiming pivots
+  // Shared recoil group kept for compatibility (subtle cradle kick)
   const recoilGroup = new THREE.Group();
   recoilGroup.name = 'TurretRecoilGroup';
   pitchPivot.add(recoilGroup);
 
-  const barrelMat = darkSteelMat.clone();
-  const shroudMat = gunmetalMat.clone();
-  const muzzleMat = gunmetalMat.clone();
+  // Heavy twin AA yoke cradle connecting left & right .50 cal guns
+  const yokeBase = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.09, 0.34), darkSteelMat);
+  yokeBase.position.set(0, -0.06, -0.08);
+  yokeBase.castShadow = true;
+  yokeBase.receiveShadow = true;
+  recoilGroup.add(yokeBase);
 
-  // Main receiver housing
-  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.22, 0.92), darkSteelMat);
-  receiver.position.set(0, 0.08, -0.1);
-  receiver.castShadow = true;
-  receiver.receiveShadow = true;
-  recoilGroup.add(receiver);
+  const yokeRearBridge = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.055, 0.07), gunmetalMat);
+  yokeRearBridge.position.set(0, 0.095, 0.38);
+  yokeRearBridge.castShadow = true;
+  recoilGroup.add(yokeRearBridge);
 
-  // Top feed cover (brighter gunmetal so top bevel reads clearly from behind)
-  const topCover = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.72), gunmetalMat);
-  topCover.position.set(0, 0.215, -0.05);
-  topCover.castShadow = true;
-  topCover.receiveShadow = true;
-  recoilGroup.add(topCover);
-
-  // Rear backplate facing the camera
-  const backplate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.06), gunmetalMat);
-  backplate.position.set(0, 0.085, 0.37);
-  backplate.castShadow = true;
-  backplate.receiveShadow = true;
-  recoilGroup.add(backplate);
-
-  // Twin spade grips + horizontal crossbar + trigger paddle
+  // Rear twin spade grips + brass butterfly trigger paddle
   for (const side of [-1, 1]) {
     const grip = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.026, 0.028, 0.22, 8),
+      new THREE.CylinderGeometry(0.03, 0.033, 0.26, 8),
       gripMat,
     );
-    grip.position.set(side * 0.145, 0.075, 0.49);
+    grip.position.set(side * 0.28, 0.085, 0.54);
     grip.castShadow = true;
     recoilGroup.add(grip);
 
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.14), gunmetalMat);
-    arm.position.set(side * 0.145, 0.075, 0.42);
-    arm.castShadow = true;
-    recoilGroup.add(arm);
+    const gripArm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.16), gunmetalMat);
+    gripArm.position.set(side * 0.28, 0.09, 0.45);
+    gripArm.castShadow = true;
+    recoilGroup.add(gripArm);
   }
 
-  const triggerBar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.04, 0.03), brassMat);
-  triggerBar.position.set(0, 0.07, 0.42);
+  const triggerBar = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.035), brassMat);
+  triggerBar.position.set(0, 0.095, 0.43);
   recoilGroup.add(triggerBar);
 
-  // Rear iron sight ring posts
-  const rearSightBase = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.035, 0.08), darkSteelMat);
-  rearSightBase.position.set(0, 0.26, 0.22);
-  recoilGroup.add(rearSightBase);
+  // Center AA reflex ring sight (keeps clear center sightline!)
+  const sightStem = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.19, 0.04), darkSteelMat);
+  sightStem.position.set(0, 0.09, 0.24);
+  recoilGroup.add(sightStem);
 
+  const sightRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.085, 0.008, 8, 24),
+    gunmetalMat,
+  );
+  sightRing.position.set(0, 0.26, 0.24);
+  recoilGroup.add(sightRing);
+
+  const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), sightGlassMat);
+  sightDot.position.set(0, 0.26, 0.24);
+  recoilGroup.add(sightDot);
+
+  // Split angled heavy armor gun shields flanking the barrels
   for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.08, 0.03), gunmetalMat);
-    ear.position.set(side * 0.04, 0.3, 0.22);
-    recoilGroup.add(ear);
-  }
-
-  // Barrel shroud and heavy barrel extending forward toward -Z
-  const shroud = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.068, 0.074, 0.62, 12),
-    shroudMat,
-  );
-  shroud.rotation.x = Math.PI / 2;
-  shroud.position.set(0, 0.095, -0.84);
-  shroud.castShadow = true;
-  recoilGroup.add(shroud);
-
-  const barrel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.042, 0.92, 12),
-    barrelMat,
-  );
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.095, -1.42);
-  barrel.castShadow = true;
-  recoilGroup.add(barrel);
-
-  const muzzle = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.052, 0.04, 0.14, 10),
-    muzzleMat,
-  );
-  muzzle.rotation.x = Math.PI / 2;
-  muzzle.position.set(0, 0.095, -1.88);
-  muzzle.castShadow = true;
-  recoilGroup.add(muzzle);
-
-  // Muzzle tip anchor for tracers and muzzle flash
-  const muzzleAnchor = new THREE.Object3D();
-  muzzleAnchor.name = 'TurretMuzzleAnchor';
-  muzzleAnchor.position.set(0, 0.095, -1.97);
-  recoilGroup.add(muzzleAnchor);
-
-  // Front sight post
-  const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.09, 0.03), gunmetalMat);
-  frontSight.position.set(0, 0.155, -1.78);
-  recoilGroup.add(frontSight);
-
-  // Side-mounted olive ammo box + brass ammo belt strip
-  const ammoBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.36), oliveMat);
-  ammoBox.position.set(-0.29, 0.03, -0.14);
-  ammoBox.castShadow = true;
-  ammoBox.receiveShadow = true;
-  recoilGroup.add(ammoBox);
-
-  const ammoBelt = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.14), brassMat);
-  ammoBelt.position.set(-0.19, 0.155, -0.14);
-  ammoBelt.rotation.z = 0.28;
-  recoilGroup.add(ammoBelt);
-
-  // Split angled armor shield keeping center sightline clear
-  for (const side of [-1, 1]) {
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.04), shieldMat);
-    plate.position.set(side * 0.28, 0.05, -0.56);
-    plate.rotation.y = side * -0.18;
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.05), shieldMat);
+    plate.position.set(side * 0.42, 0.08, -0.58);
+    plate.rotation.y = side * -0.22;
     plate.rotation.x = -0.14;
     plate.castShadow = true;
     plate.receiveShadow = true;
     recoilGroup.add(plate);
+
+    // Side shield cheek brace
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.24), darkSteelMat);
+    cheek.position.set(side * 0.58, 0.08, -0.45);
+    cheek.castShadow = true;
+    recoilGroup.add(cheek);
+
+    // Riveted steel corner bolts along front armor shields
+    for (const rx of [-0.14, 0.14]) {
+      for (const ry of [-0.16, 0.16]) {
+        const rivet = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.014, 0.014, 0.03, 6),
+          brassMat,
+        );
+        rivet.rotation.x = Math.PI / 2;
+        rivet.position.set(side * 0.42 + rx, 0.08 + ry, -0.548);
+        recoilGroup.add(rivet);
+      }
+    }
   }
+
+  // Build two large parallel heavy .50 cal machine guns with independent recoil groups
+  const barrelMatLeft = darkSteelMat.clone();
+  const barrelMatRight = darkSteelMat.clone();
+  const shroudMatLeft = gunmetalMat.clone();
+  const shroudMatRight = gunmetalMat.clone();
+  const muzzleMatLeft = gunmetalMat.clone();
+  const muzzleMatRight = gunmetalMat.clone();
+
+  const gunUnits = [];
+  const heatedParts = [];
+  const scaleBarrels = [];
+  const scaleShrouds = [];
+  const scaleMuzzles = [];
+  const muzzleAnchors = [];
+
+  for (let i = 0; i < 2; i++) {
+    const side = i === 0 ? -1 : 1;
+    const xPos = side * tCfg.barrelSpacingX;
+    const bMat = i === 0 ? barrelMatLeft : barrelMatRight;
+    const sMat = i === 0 ? shroudMatLeft : shroudMatRight;
+    const mMat = i === 0 ? muzzleMatLeft : muzzleMatRight;
+
+    const unit = new THREE.Group();
+    unit.name = i === 0 ? 'TwinGunLeft' : 'TwinGunRight';
+    unit.position.set(xPos, tCfg.mountY, 0);
+    recoilGroup.add(unit);
+
+    // Heavy rectangular receiver
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.23, 0.98), darkSteelMat);
+    receiver.position.set(0, 0, -0.12);
+    receiver.castShadow = true;
+    receiver.receiveShadow = true;
+    unit.add(receiver);
+
+    // Beveled top feed cover catching golden sunset rim light
+    const topCover = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.055, 0.78), gunmetalMat);
+    topCover.position.set(0, 0.14, -0.06);
+    topCover.castShadow = true;
+    unit.add(topCover);
+
+    // Charging bolt handle on outer edge
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.11, 8), brassMat);
+    bolt.rotation.z = Math.PI / 2;
+    bolt.position.set(side * 0.13, 0.04, 0.06);
+    unit.add(bolt);
+
+    // Side-mounted steel ammo can + linked brass bullet belt feeding outward
+    const ammoCan = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.27, 0.4), oliveMat);
+    ammoCan.position.set(side * 0.27, -0.04, -0.18);
+    ammoCan.castShadow = true;
+    ammoCan.receiveShadow = true;
+    unit.add(ammoCan);
+
+    // Linked brass rounds arcing into the feed tray
+    for (let r = 0; r < 4; r++) {
+      const round = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.013, 0.013, 0.11, 6),
+        brassMat,
+      );
+      round.rotation.x = Math.PI / 2;
+      round.position.set(side * (0.11 + r * 0.036), 0.105 - r * 0.012, -0.16);
+      unit.add(round);
+    }
+
+    // Ribbed heavy cooling jacket
+    const shroud = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.078, 0.086, 0.68, 12),
+      sMat,
+    );
+    shroud.rotation.x = Math.PI / 2;
+    shroud.position.set(0, 0.02, -0.88);
+    shroud.castShadow = true;
+    unit.add(shroud);
+
+    // Cooling rings along jacket for crisp AAA silhouette
+    for (let r = 0; r < 4; r++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.086, 0.01, 6, 14),
+        darkSteelMat,
+      );
+      ring.position.set(0, 0.02, -0.66 - r * 0.14);
+      unit.add(ring);
+    }
+
+    // Long heavy .50 cal barrel
+    const barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.038, 0.05, 0.98 * tCfg.gunLengthScale, 12),
+      bMat,
+    );
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.02, -1.46);
+    barrel.castShadow = true;
+    unit.add(barrel);
+
+    // Flared slotted flash hider / muzzle brake
+    const muzzle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.068, 0.048, 0.19, 10),
+      mMat,
+    );
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.set(0, 0.02, -1.96);
+    muzzle.castShadow = true;
+    unit.add(muzzle);
+
+    const anchor = new THREE.Object3D();
+    anchor.name = i === 0 ? 'TurretMuzzleLeft' : 'TurretMuzzleRight';
+    anchor.position.set(0, 0.02, tCfg.muzzleZ);
+    unit.add(anchor);
+
+    gunUnits.push(unit);
+    muzzleAnchors.push(anchor);
+    heatedParts.push(barrel, shroud, muzzle);
+    scaleBarrels.push(barrel);
+    scaleShrouds.push(shroud);
+    scaleMuzzles.push(muzzle);
+  }
+
+  // Legacy center anchor kept at average tip position
+  const muzzleAnchor = new THREE.Object3D();
+  muzzleAnchor.name = 'TurretMuzzleAnchor';
+  muzzleAnchor.position.set(0, tCfg.mountY + 0.02, tCfg.muzzleZ);
+  recoilGroup.add(muzzleAnchor);
 
   function applyPBR(textureLib) {
     if (!textureLib) return;
     const metalSet = textureLib.getSet('metal');
     if (!metalSet) return;
-    const mats = [darkSteelMat, gunmetalMat, barrelMat, shroudMat, muzzleMat, shieldMat];
+    const mats = [
+      darkSteelMat,
+      gunmetalMat,
+      barrelMatLeft,
+      barrelMatRight,
+      shroudMatLeft,
+      shroudMatRight,
+      muzzleMatLeft,
+      muzzleMatRight,
+      shieldMat,
+    ];
     for (const mat of mats) {
       mat.roughnessMap = metalSet.roughnessMap;
       mat.normalMap = metalSet.normalMap;
       if (metalSet.normalMap && mat.normalScale) {
-        mat.normalScale.set(0.35, 0.35);
+        mat.normalScale.set(0.1, 0.1);
       }
+      mat.envMapIntensity = mat === shieldMat ? 0.32 : 0.55;
       mat.needsUpdate = true;
     }
   }
@@ -253,18 +357,23 @@ export function createPlayerTurret() {
     pitchPivot,
     recoilGroup,
     muzzleAnchor,
+    muzzleAnchors,
+    gunUnits,
     applyPBR,
-    heatedParts: [barrel, shroud, muzzle],
+    heatedParts,
     skinTargets: {
-      darkSteel: [darkSteelMat, barrelMat],
-      gunmetal: [gunmetalMat, shroudMat, muzzleMat],
+      darkSteel: [darkSteelMat, barrelMatLeft, barrelMatRight],
+      gunmetal: [gunmetalMat, shroudMatLeft, shroudMatRight, muzzleMatLeft, muzzleMatRight],
       oliveDrab: [oliveMat],
       shield: [shieldMat],
     },
     scaleTargets: {
-      barrel,
-      shroud,
-      muzzle,
+      barrels: scaleBarrels,
+      shrouds: scaleShrouds,
+      muzzles: scaleMuzzles,
+      barrel: scaleBarrels[0],
+      shroud: scaleShrouds[0],
+      muzzle: scaleMuzzles[0],
     },
   };
 }

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { SCENE_CONFIG } from '../data/scene.js';
 import { AIM_CONFIG, EFFECTS_CONFIG, UPGRADE_CONFIG, WEAPONS } from '../data/weapons.js';
+import { TWIN_TURRET_CONFIG } from '../data/models.js';
 
 const LOCAL_FORWARD = new THREE.Vector3(0, 0, -1);
-const LOCAL_MUZZLE_OFFSET = new THREE.Vector3(0, 0.095, -1.97);
+const LOCAL_MUZZLE_OFFSET = new THREE.Vector3(0, TWIN_TURRET_CONFIG.mountY + 0.02, TWIN_TURRET_CONFIG.muzzleZ);
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function createCombatSystem({
@@ -40,6 +41,8 @@ export function createCombatSystem({
   let firing = false;
   let zooming = false;
   let recoilOffset = 0;
+  const barrelRecoils = turret.gunUnits ? turret.gunUnits.map(() => 0) : [];
+  let nextBarrelIndex = 0;
   let crosshairRecoil = 0;
   let clamped = false;
   let targetOnEnemy = false;
@@ -216,7 +219,12 @@ export function createCombatSystem({
   }
 
   function fireShot(weapon) {
-    turret.muzzleAnchor.getWorldPosition(muzzleWorldPos);
+    const anchors = turret.muzzleAnchors && turret.muzzleAnchors.length > 0
+      ? turret.muzzleAnchors
+      : [turret.muzzleAnchor];
+    const barrelIndex = nextBarrelIndex % anchors.length;
+    nextBarrelIndex = (nextBarrelIndex + 1) % anchors.length;
+    anchors[barrelIndex].getWorldPosition(muzzleWorldPos);
 
     const spread = weapon.baseSpread + heat * weapon.heatSpreadBonus;
     rightAxis.crossVectors(muzzleDir, UP).normalize();
@@ -273,6 +281,7 @@ export function createCombatSystem({
       hitType,
       hitNormal,
       weapon,
+      barrelIndex,
     });
 
     if (onHit) {
@@ -291,7 +300,10 @@ export function createCombatSystem({
       overheated = true;
     }
 
-    recoilOffset = weapon.recoilKick;
+    recoilOffset = weapon.recoilKick * 0.38;
+    if (barrelRecoils.length > barrelIndex) {
+      barrelRecoils[barrelIndex] = Math.max(TWIN_TURRET_CONFIG.recoilKick, weapon.recoilKick * 1.15);
+    }
     crosshairRecoil = Math.min(1, crosshairRecoil + 0.55);
 
     if (ammo <= 0) {
@@ -302,6 +314,14 @@ export function createCombatSystem({
   function updateBarrelVisuals(dt, weapon) {
     recoilOffset = Math.max(0, recoilOffset - recoilOffset * Math.min(1, weapon.recoilRecovery * dt));
     turret.recoilGroup.position.z = recoilOffset;
+
+    if (turret.gunUnits) {
+      const recovery = Math.max(weapon.recoilRecovery, TWIN_TURRET_CONFIG.recoilRecovery);
+      for (let i = 0; i < turret.gunUnits.length; i++) {
+        barrelRecoils[i] = Math.max(0, barrelRecoils[i] - barrelRecoils[i] * Math.min(1, recovery * dt));
+        turret.gunUnits[i].position.z = barrelRecoils[i];
+      }
+    }
 
     const glowStrength = Math.pow(heat, 1.8) * weapon.barrelGlowMaxIntensity;
     for (const part of turret.heatedParts) {
@@ -391,6 +411,11 @@ export function createCombatSystem({
     firing = false;
     zooming = false;
     recoilOffset = 0;
+    for (let i = 0; i < barrelRecoils.length; i++) {
+      barrelRecoils[i] = 0;
+      if (turret.gunUnits && turret.gunUnits[i]) turret.gunUnits[i].position.z = 0;
+    }
+    nextBarrelIndex = 0;
     crosshairRecoil = 0;
     clamped = false;
     targetOnEnemy = false;

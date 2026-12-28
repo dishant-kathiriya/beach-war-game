@@ -14,6 +14,8 @@ import { createPBRMaterialLibrary } from './render/textures.js';
 import { createEnvironmentLighting } from './render/environment.js';
 import { createTerrainAndFoliage } from './render/instancing.js';
 import { createParticleSystem } from './render/particles.js';
+import { createModelLibrary } from './render/models.js';
+import { createPostProcessing } from './render/postprocessing.js';
 import { createPlayerTurret } from './entities/player.js';
 import { createProjectiles } from './entities/projectile.js';
 import { createEnemyManager } from './entities/enemy.js';
@@ -27,6 +29,7 @@ import { createAirStrikeSystem } from './systems/airstrike.js';
 import { createHud } from './ui/hud.js';
 import { createMenusUI } from './ui/menus.js';
 import { createShopUI } from './ui/shop.js';
+import { createUpgradeScreen } from './ui/upgradeScreen.js';
 
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
@@ -81,6 +84,9 @@ function init() {
   const textureLib = createPBRMaterialLibrary(renderer, initialPreset);
   const terrainFoliage = createTerrainAndFoliage({ scene, beach });
   const particles = createParticleSystem({ scene, ocean });
+  const modelLib = createModelLibrary({ qualityId: currentQualityId });
+  const postprocessing = createPostProcessing(renderer, scene, camera, currentQualityId);
+  modelLib.preloadAll();
   beach.applyPBR(textureLib);
   turret.applyPBR(textureLib);
   terrainFoliage.applyQuality(currentQualityId, textureLib);
@@ -88,11 +94,17 @@ function init() {
   sky.applyQuality(currentQualityId);
   particles.applyQuality(currentQualityId);
   lights.applyQuality(initialPreset);
+  const directOutputInitial = !postprocessing.isEnabled();
+  sky.setDirectOutput(directOutputInitial);
+  ocean.setDirectOutput(directOutputInitial);
 
   let economy = null;
   let loadout = null;
   let hud = null;
   let menus = null;
+  let upgradeScreen = null;
+  let upgradeReturnScreen = 'main_menu';
+  let projectiles = null;
 
   function buildSaveSnapshot() {
     const existing = save.getData();
@@ -124,11 +136,18 @@ function init() {
     ocean.applyQuality(qualityId);
     sky.applyQuality(qualityId);
     particles.applyQuality(qualityId);
+    modelLib.setQuality(qualityId);
+    postprocessing.applyQuality(qualityId);
+    const directOutput = !postprocessing.isEnabled();
+    sky.setDirectOutput(directOutput);
+    ocean.setDirectOutput(directOutput);
+    if (projectiles) projectiles.applyQuality(qualityId);
     if (hud) hud.setQualitySelection(qualityId);
     if (persist) persistProgress();
   }
 
-  const projectiles = createProjectiles(scene, turret.muzzleAnchor, ocean, particles);
+  projectiles = createProjectiles(scene, turret.muzzleAnchors || turret.muzzleAnchor, ocean, particles);
+  projectiles.applyQuality(currentQualityId);
 
   const baseState = {
     health: BASE_CONFIG.maxHealth,
@@ -187,6 +206,7 @@ function init() {
     beach,
     ocean,
     projectiles,
+    modelLib,
     onBaseDamage,
     onAircraftWarning,
     onTroopShot(damage) {
@@ -411,10 +431,33 @@ function init() {
     }
   });
 
+  function openUpgrades(fromScreen = 'main_menu') {
+    upgradeReturnScreen = fromScreen;
+    inMenu = true;
+    combat.setEnabled(false);
+    document.body.classList.add('is-menu');
+    if (menus) menus.setScreen('playing'); // hide menu shell beneath upgrade overlay
+    document.body.classList.add('is-menu');
+    if (upgradeScreen) upgradeScreen.setVisible(true);
+  }
+
+  function closeUpgrades() {
+    if (upgradeScreen) upgradeScreen.setVisible(false);
+    if (menus) menus.setScreen(upgradeReturnScreen === 'levels' ? 'levels' : 'main_menu');
+    if (upgradeReturnScreen === 'levels') {
+      menus.openLevelMap(activeCampaign);
+    }
+  }
+
   hud = createHud({
     onRestart: retryCurrentLevel,
     onNextLevel: playNextLevel,
     onReturnToLevels: returnToLevelMap,
+    onOpenUpgrades: () => {
+      clearBattlefield();
+      waves.stopToMenu();
+      openUpgrades('levels');
+    },
     onStartEarly: startNextWave,
     onAirStrikeClick: toggleAirStrikeTargeting,
     onQualityChange: (id) => setQuality(id, { persist: true }),
@@ -424,7 +467,20 @@ function init() {
   menus = createMenusUI({
     save,
     onPlayLevel: launchLevel,
+    onOpenUpgrades: (from) => openUpgrades(from),
     onResetProgress: resetAllProgress,
+  });
+
+  upgradeScreen = createUpgradeScreen({
+    save,
+    loadout,
+    economy,
+    onBuyWeapon: buyWeapon,
+    onEquipWeapon: equipWeapon,
+    onBuyUpgrade: buyUpgrade,
+    onBuySkin: buySkin,
+    onEquipSkin: equipSkin,
+    onBack: closeUpgrades,
   });
 
   // Dev-only test keys, FPS counter & separate test-save badge (stripped from production builds)
@@ -449,6 +505,7 @@ function init() {
       event.stopPropagation();
       const realData = save.switchToRealSlot();
       devSaveBadge.hidden = true;
+      if (upgradeScreen) upgradeScreen.setVisible(false);
       inMenu = true;
       clearBattlefield();
       waves.stopToMenu();
@@ -471,6 +528,7 @@ function init() {
         ensureTestSaveSlot();
         economy.awardBonus(DEV_TEST_MONEY);
         menus.refresh();
+        if (upgradeScreen) upgradeScreen.render();
       } else if (event.code === 'KeyN') {
         if (inMenu || baseState.gameOver || waves.getState().victory) return;
         ensureTestSaveSlot();
@@ -493,6 +551,7 @@ function init() {
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     ocean.onResize();
+    postprocessing.onResize();
   }
   window.addEventListener('resize', onResize);
 
@@ -581,7 +640,7 @@ function init() {
       });
     }
 
-    renderer.render(scene, camera);
+    postprocessing.render();
 
     if (import.meta.env.DEV && devFpsEl) {
       devFpsFrames += 1;

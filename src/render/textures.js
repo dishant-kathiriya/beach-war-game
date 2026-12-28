@@ -87,12 +87,12 @@ function generateHeightField(type, size, seed) {
       const grain = rng();
 
       if (type === 'sand') {
-        const ripple = Math.sin(v * twoPi * 6 + Math.sin(u * twoPi * 2) * 0.8) * 0.5 + 0.5;
-        const micro = Math.sin(u * twoPi * 12 + v * twoPi * 8) * 0.12;
-        const h = THREE.MathUtils.clamp(ripple * 0.58 + micro + grain * 0.28, 0, 1);
+        const ripple = Math.sin(v * twoPi * 3 + Math.sin(u * twoPi * 2) * 1.1) * 0.5 + 0.5;
+        const duneVar = Math.sin(u * twoPi * 4 - v * twoPi * 3) * 0.18 + 0.5;
+        const h = THREE.MathUtils.clamp(ripple * 0.24 + duneVar * 0.36 + grain * 0.34, 0, 1);
         heights[i] = h;
-        albedo[i] = 0.86 + h * 0.18;
-        roughness[i] = 0.78 + (1 - h) * 0.18;
+        albedo[i] = 0.89 + h * 0.14;
+        roughness[i] = 0.84 + (1 - h) * 0.14;
       } else if (type === 'concrete') {
         const seamX = x % Math.floor(size / 2) < 2 ? -0.35 : 0;
         const seamY = y % Math.floor(size / 2) < 2 ? -0.3 : 0;

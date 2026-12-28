@@ -42,18 +42,18 @@ export const QUALITY_PRESETS = {
 
 export const PBR_CONFIG = {
   repeats: {
-    sand: [22, 10],
+    sand: [10, 6],
     concrete: [4, 2],
     burlap: [2, 1],
     rock: [2, 2],
     metal: [1, 1],
   },
   normalScales: {
-    sand: 0.36,
-    concrete: 0.38,
-    burlap: 0.45,
-    rock: 0.52,
-    metal: 0.25,
+    sand: 0.2,
+    concrete: 0.3,
+    burlap: 0.28,
+    rock: 0.45,
+    metal: 0.1,
   },
   seed: 1337,
 };

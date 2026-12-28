@@ -161,14 +161,17 @@ export function createShopUI({
 
     for (const key of UPGRADE_CONFIG.order) {
       const cfg = UPGRADE_CONFIG[key];
+      const maxLvl = cfg.maxLevel ?? UPGRADE_CONFIG.maxLevel;
       const lvl = lvls[key] || 0;
-      const maxed = lvl >= UPGRADE_CONFIG.maxLevel;
+      const maxed = lvl >= maxLvl;
       const cost = maxed ? null : loadout.getUpgradeCost(activeId, key);
       const canAfford = cost !== null && money >= cost;
 
-      const pips = Array.from({ length: UPGRADE_CONFIG.maxLevel }, (_, i) =>
-        `<span class="lvl-pip${i < lvl ? ' is-filled' : ''}"></span>`,
-      ).join('');
+      const pips = maxLvl <= 5
+        ? Array.from({ length: maxLvl }, (_, i) =>
+            `<span class="lvl-pip${i < lvl ? ' is-filled' : ''}"></span>`,
+          ).join('')
+        : `<span class="shop-item-stats">LVL ${lvl}/${maxLvl}</span>`;
 
       const card = document.createElement('div');
       card.className = 'shop-item';

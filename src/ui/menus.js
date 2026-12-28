@@ -5,6 +5,7 @@ import { ENEMIES } from '../data/enemies.js';
 export function createMenusUI({
   save,
   onPlayLevel,
+  onOpenUpgrades,
   onResetProgress,
 } = {}) {
   const allCampaigns = generateAllCampaigns();
@@ -34,6 +35,7 @@ export function createMenusUI({
 
         <div class="menu-actions">
           <button type="button" class="menu-primary-btn" id="menu-play-btn">Play Campaign</button>
+          <button type="button" class="menu-secondary-btn" id="menu-upgrades-btn">Gun Upgrades</button>
           <button type="button" class="menu-secondary-btn" id="menu-campaigns-btn">Campaign List</button>
           <button type="button" class="menu-danger-btn" id="menu-reset-btn">Reset Progress</button>
         </div>
@@ -62,7 +64,10 @@ export function createMenusUI({
           </div>
           <div class="menu-panel-sub" id="levels-sub">5 waves per level · Bosses on Levels 3, 6, 10 &amp; Special 11</div>
         </div>
-        <button type="button" class="menu-back-btn" id="levels-back-btn">Campaigns</button>
+        <div class="level-map-header-actions">
+          <button type="button" class="menu-secondary-btn" id="levels-upgrades-btn">Upgrades</button>
+          <button type="button" class="menu-back-btn" id="levels-back-btn">Campaigns</button>
+        </div>
       </div>
       <div class="level-grid" id="level-grid"></div>
     </div>
@@ -247,6 +252,14 @@ export function createMenusUI({
   overlay.querySelector('#menu-play-btn').addEventListener('click', () => {
     selectedCampaign = 1;
     setScreen('levels');
+  });
+
+  overlay.querySelector('#menu-upgrades-btn').addEventListener('click', () => {
+    if (onOpenUpgrades) onOpenUpgrades('main_menu');
+  });
+
+  overlay.querySelector('#levels-upgrades-btn').addEventListener('click', () => {
+    if (onOpenUpgrades) onOpenUpgrades('levels');
   });
 
   overlay.querySelector('#menu-campaigns-btn').addEventListener('click', () => {

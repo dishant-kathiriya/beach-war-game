@@ -7,6 +7,7 @@ export function createHud({
   onRestart,
   onNextLevel,
   onReturnToLevels,
+  onOpenUpgrades,
   onStartEarly,
   onAirStrikeClick,
   onQualityChange,
@@ -16,32 +17,35 @@ export function createHud({
   root.className = 'hud-overlay';
 
   root.innerHTML = `
-    <div class="money-panel" id="hud-money-panel">
-      <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
-      <span class="money-value" id="hud-money-value">$0</span>
-    </div>
-
-    <div class="quality-panel" id="hud-quality-panel">
-      ${QUALITY_ORDER.map((id) => {
-        const p = QUALITY_PRESETS[id];
-        return `<button type="button" class="quality-btn${id === initialQuality ? ' is-active' : ''}" data-quality="${id}">${p.shortLabel}</button>`;
-      }).join('')}
-    </div>
-
-    <div class="base-health-panel" id="hud-base-panel">
-      <img src="/assets/icons/health.svg" alt="" class="hud-icon" />
-      <span class="base-health-label">BASE</span>
-      <div class="base-health-track">
-        <div class="base-health-fill" id="hud-base-fill"></div>
+    <div class="hud-top-bar" id="hud-top-bar">
+      <div class="hud-top-left">
+        <div class="money-panel" id="hud-money-panel">
+          <img src="/assets/icons/money.svg" alt="" class="hud-icon" />
+          <span class="money-value" id="hud-money-value">$0</span>
+        </div>
+        <div class="quality-panel" id="hud-quality-panel">
+          ${QUALITY_ORDER.map((id) => {
+            const p = QUALITY_PRESETS[id];
+            return `<button type="button" class="quality-btn${id === initialQuality ? ' is-active' : ''}" data-quality="${id}">${p.shortLabel}</button>`;
+          }).join('')}
+        </div>
       </div>
-      <span class="base-health-value" id="hud-base-value">100/100</span>
-    </div>
 
-    <div class="wave-panel" id="hud-wave-panel">
-      <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
-      <div class="wave-meta">
-        <span class="wave-title" id="hud-wave-title">WAVE 1/20</span>
-        <span class="wave-sub" id="hud-wave-sub">0 left</span>
+      <div class="base-health-panel" id="hud-base-panel">
+        <img src="/assets/icons/health.svg" alt="" class="hud-icon" />
+        <span class="base-health-label">BASE</span>
+        <div class="base-health-track">
+          <div class="base-health-fill" id="hud-base-fill"></div>
+        </div>
+        <span class="base-health-value" id="hud-base-value">100/100</span>
+      </div>
+
+      <div class="wave-panel" id="hud-wave-panel">
+        <img src="/assets/icons/wave.svg" alt="" class="hud-icon" />
+        <div class="wave-meta">
+          <span class="wave-title" id="hud-wave-title">WAVE 1/20</span>
+          <span class="wave-sub" id="hud-wave-sub">0 left</span>
+        </div>
       </div>
     </div>
 
@@ -127,6 +131,7 @@ export function createHud({
         <p class="gameover-subtitle" id="hud-gameover-subtitle">The beach bunker has fallen.</p>
         <div class="overlay-btn-row">
           <button type="button" class="restart-btn" id="hud-restart-btn">Retry Level</button>
+          <button type="button" class="menu-secondary-btn" id="hud-gameover-upg-btn">Upgrades</button>
           <button type="button" class="menu-secondary-btn" id="hud-gameover-map-btn">Level Map</button>
         </div>
       </div>
@@ -139,6 +144,7 @@ export function createHud({
         <p class="gameover-subtitle" id="hud-victory-subtitle">Next level unlocked!</p>
         <div class="overlay-btn-row">
           <button type="button" class="restart-btn" id="hud-next-level-btn">Next Level</button>
+          <button type="button" class="menu-secondary-btn" id="hud-victory-upg-btn">Upgrades</button>
           <button type="button" class="menu-secondary-btn" id="hud-victory-restart-btn">Replay</button>
           <button type="button" class="menu-secondary-btn" id="hud-victory-map-btn">Level Map</button>
         </div>
@@ -200,8 +206,10 @@ export function createHud({
   const victoryTitle = root.querySelector('#hud-victory-title');
   const victorySubtitle = root.querySelector('#hud-victory-subtitle');
   const restartBtn = root.querySelector('#hud-restart-btn');
+  const gameOverUpgBtn = root.querySelector('#hud-gameover-upg-btn');
   const gameOverMapBtn = root.querySelector('#hud-gameover-map-btn');
   const nextLevelBtn = root.querySelector('#hud-next-level-btn');
+  const victoryUpgBtn = root.querySelector('#hud-victory-upg-btn');
   const victoryRestartBtn = root.querySelector('#hud-victory-restart-btn');
   const victoryMapBtn = root.querySelector('#hud-victory-map-btn');
   const airStrikeBtn = root.querySelector('#hud-airstrike-btn');
@@ -225,6 +233,10 @@ export function createHud({
   }
   if (onNextLevel) {
     nextLevelBtn.addEventListener('click', onNextLevel);
+  }
+  if (onOpenUpgrades) {
+    gameOverUpgBtn.addEventListener('click', onOpenUpgrades);
+    victoryUpgBtn.addEventListener('click', onOpenUpgrades);
   }
   if (onReturnToLevels) {
     gameOverMapBtn.addEventListener('click', onReturnToLevels);

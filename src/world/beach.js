@@ -44,6 +44,7 @@ function createTerrainMesh(cfg) {
   const dryColor = new THREE.Color(cfg.drySandColor);
   const wetColor = new THREE.Color(cfg.wetSandColor);
   const subColor = new THREE.Color(cfg.submergedSandColor);
+  const darkPatch = new THREE.Color(0xb69062);
   const tempColor = new THREE.Color();
 
   for (let i = 0; i < count; i++) {
@@ -54,7 +55,12 @@ function createTerrainMesh(cfg) {
     posAttr.setY(i, y);
 
     if (y >= 0.48) {
-      tempColor.copy(dryColor);
+      // World-space macro variation breaks up sand tile repetition
+      const patch =
+        0.5 +
+        0.28 * Math.sin(localX * 0.11 + worldZ * 0.09) +
+        0.22 * Math.cos(localX * 0.23 - worldZ * 0.17);
+      tempColor.copy(dryColor).lerp(darkPatch, THREE.MathUtils.clamp(patch * 0.36, 0, 0.36));
     } else if (y >= -0.05) {
       const t = THREE.MathUtils.clamp((y + 0.05) / 0.53, 0, 1);
       tempColor.copy(wetColor).lerp(dryColor, t);
@@ -157,7 +163,44 @@ function createBunker(cfg) {
   rightWing.receiveShadow = true;
   group.add(rightWing);
 
+  // Wooden bunker duckboard mat + subtle steel lip cap for richer foreground grounding
+  const woodMat = new THREE.MeshStandardMaterial({
+    color: 0x6b5239,
+    roughness: 0.9,
+    metalness: 0.02,
+  });
+  for (let s = -3; s <= 3; s++) {
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.05, 0.24), woodMat);
+    plank.position.set(0, b.deckTopY + 0.025, b.deckCenterZ - 1.35 + s * 0.34);
+    plank.receiveShadow = true;
+    group.add(plank);
+  }
+
   return group;
+}
+
+function createSandbagGeometry(size) {
+  const geo = new THREE.BoxGeometry(size[0], size[1], size[2], 6, 4, 4);
+  const pos = geo.attributes.position;
+  const hx = size[0] * 0.5;
+  const hy = size[1] * 0.5;
+  const hz = size[2] * 0.5;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const nx = x / hx;
+    const ny = y / hy;
+    const nz = z / hz;
+    // Pillow rounding & slight gravity slump at bottom so bags read as packed burlap, not bricks
+    const bulge = 1.0 - 0.14 * (nx * nx * nz * nz);
+    const pinchEnd = 1.0 - 0.28 * Math.pow(Math.abs(nx), 2.4) * (ny * ny);
+    const pinchSide = 1.0 - 0.18 * (nz * nz) * (ny * ny);
+    const slumpY = ny < 0 ? y * 0.86 : y * pinchEnd * pinchSide;
+    pos.setXYZ(i, x * bulge, slumpY, z * (1.0 - 0.12 * nx * nx * ny * ny));
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createSandbags(cfg) {
@@ -166,7 +209,7 @@ function createSandbags(cfg) {
   const group = new THREE.Group();
   group.name = 'SandbagArc';
 
-  const bagGeo = new THREE.BoxGeometry(sb.size[0], sb.size[1], sb.size[2]);
+  const bagGeo = createSandbagGeometry(sb.size);
   const bagMatA = new THREE.MeshStandardMaterial({
     color: sb.color,
     roughness: 0.96,
@@ -256,19 +299,62 @@ function createRocks(cfg) {
 
 function createFoamStrip(cfg) {
   const f = cfg.foam;
-  const geo = new THREE.PlaneGeometry(f.width, f.depth, 1, 1);
+  const geo = new THREE.PlaneGeometry(f.width, f.depth * 2.2, 1, 1);
   geo.rotateX(-Math.PI / 2);
 
-  const mat = new THREE.MeshBasicMaterial({
-    color: f.color,
+  // Soft lacy alpha-faded surf strip (no hard rectangular box edge!)
+  const mat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: f.baseOpacity,
     depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uColor: { value: new THREE.Color(f.color) },
+      uOpacity: { value: f.baseOpacity },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      void main() {
+        float n = noise(vec2(vUv.x * 28.0 + uTime * 0.14, vUv.y * 5.0 - uTime * 0.45));
+        float n2 = noise(vec2(vUv.x * 64.0 - uTime * 0.08, vUv.y * 9.0));
+        float edgeY = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.48, vUv.y);
+        float edgeX = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.92, vUv.x);
+        float lace = smoothstep(0.28, 0.78, n * 0.65 + n2 * 0.35);
+        float alpha = edgeY * edgeX * lace * uOpacity;
+        if (alpha < 0.01) discard;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
   });
 
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'ShorelineFoam';
-  mesh.position.set(0, f.y, f.z);
+  mesh.position.set(0, f.y + 0.03, f.z);
   return mesh;
 }
 
@@ -288,7 +374,8 @@ export function createBeach() {
   function update(elapsed) {
     const wave = Math.sin(elapsed * cfg.foam.surgeSpeed);
     foam.position.z = cfg.foam.z + wave * cfg.foam.surgeDistance;
-    foam.material.opacity = cfg.foam.baseOpacity + wave * 0.14;
+    foam.material.uniforms.uTime.value = elapsed;
+    foam.material.uniforms.uOpacity.value = cfg.foam.baseOpacity + wave * 0.12;
   }
 
   function applyMaterialSet(meshOrGroup, set, normalScale) {
