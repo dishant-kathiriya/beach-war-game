@@ -1,11 +1,19 @@
 {
   "name": "sea-beach-security",
   "displayName": "Sea Beach Security",
-  "description": "Play Sea Beach Security — a 3D Three.js wave-based coastal defence game — right inside VS Code or Antigravity.",
-  "version": "0.1.0",
+  "description": "An offline-first 3D coastal beach defence game inside VS Code and Antigravity. Defend your bunker with twin guns, rockets, and air strikes across 25 themed campaigns.",
+  "version": "0.2.0",
   "publisher": "dishant-kathiriya",
   "license": "MIT",
-  "icon": "icon.png",
+  "icon": "assets/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dishant-kathiriya/beach-war-game.git"
+  },
+  "homepage": "https://github.com/dishant-kathiriya/beach-war-game#readme",
+  "bugs": {
+    "url": "https://github.com/dishant-kathiriya/beach-war-game/issues"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -17,14 +25,10 @@
     "threejs",
     "3d",
     "beach",
-    "defence"
+    "defence",
+    "offline"
   ],
   "main": "./extension.js",
-  "activationEvents": [
-    "onStartupFinished",
-    "onCommand:seaBeachSecurity.play",
-    "onView:seaBeachSecurity.launcher"
-  ],
   "contributes": {
     "commands": [
       {
@@ -51,24 +55,29 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "seaBeachSecurity",
+          "id": "sea-beach-security",
           "title": "Sea Beach Security",
-          "icon": "icon-activity.svg"
+          "icon": "assets/icon.svg"
         }
       ]
     },
     "views": {
-      "seaBeachSecurity": [
+      "sea-beach-security": [
         {
-          "type": "webview",
           "id": "seaBeachSecurity.launcher",
-          "name": "Play"
+          "name": "Play Game",
+          "icon": "assets/icon.svg"
         }
       ]
-    }
+    },
+    "viewsWelcome": [
+      {
+        "view": "seaBeachSecurity.launcher",
+        "contents": "Defend the bunker line across golden-hour coastal waves.\n[Play Sea Beach Security](command:seaBeachSecurity.play)\nShortcut: `Ctrl+Alt+B` (`Cmd+Alt+B` on Mac)"
+      }
+    ]
   },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/dishant-kathiriya/beach-war-game"
+  "scripts": {
+    "package:vsix": "npx @vscode/vsce package --no-dependencies"
   }
 }

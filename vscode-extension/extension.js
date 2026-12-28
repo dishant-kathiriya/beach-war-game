@@ -103,7 +103,7 @@ function openGamePanel(context) {
     },
   );
 
-  panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'icon.png');
+  panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'assets', 'icon.png');
   panel.webview.html = getGameHtml(panel.webview, context);
 
   panel.webview.onDidReceiveMessage(async (msg) => {
@@ -209,14 +209,9 @@ class LauncherViewProvider {
 }
 
 function activate(context) {
+  // Register native command + sidebar welcome launcher (mirrors Typing Aim)
   context.subscriptions.push(
     vscode.commands.registerCommand('seaBeachSecurity.play', () => openGamePanel(context)),
-  );
-  context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider(
-      'seaBeachSecurity.launcher',
-      new LauncherViewProvider(context),
-    ),
   );
 
   // One-click status bar launcher shortcut

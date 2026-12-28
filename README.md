@@ -1,6 +1,6 @@
 # Sea Beach Security
 
-![Sea Beach Security bunker defence preview](vscode-extension/images/screenshot-bunker.jpg)
+![Sea Beach Security bunker defence preview](vscode-extension/docs/screenshots/bunker.jpg)
 
 A 3D wave-based coastal defence game built with **Three.js**, **Vite**, and plain JavaScript modules.
 
@@ -8,11 +8,11 @@ Defend an elevated concrete and sandbag bunker overlooking the sea against waves
 
 ## Preview
 
-![Boss battle preview](vscode-extension/images/screenshot-boss-battle.jpg)
+![Boss battle preview](vscode-extension/docs/screenshots/boss-battle.jpg)
 
-![Campaign themes](vscode-extension/images/screenshot-campaigns.jpg)
+![Campaign themes](vscode-extension/docs/screenshots/campaigns.jpg)
 
-![Weapons showcase](vscode-extension/images/screenshot-weapons.jpg)
+![Weapons showcase](vscode-extension/docs/screenshots/weapons.jpg)
 
 ## Features
 
@@ -73,14 +73,14 @@ Play the full game inside a VS Code or Antigravity Webview panel (with Activity 
 npm run package:extension
 ```
 
-This builds the Vite app into `vscode-extension/media/` (rewriting `/assets/` URLs to relative paths for the Webview CSP) and produces `vscode-extension/sea-beach-security-0.1.0.vsix`.
+This builds the Vite app into `vscode-extension/media/` (rewriting `/assets/` URLs to relative paths for the Webview CSP) and produces `vscode-extension/sea-beach-security-0.2.0.vsix`.
 
 ### Install & Launch
 1. **CLI:**
    ```powershell
    code --install-extension "vscode-extension\sea-beach-security-0.1.0.vsix"
    ```
-   Or in VS Code / Antigravity: open **Extensions** → `...` menu → **Install from VSIX...** → select `vscode-extension\sea-beach-security-0.1.0.vsix`.
+   Or in VS Code / Antigravity: open **Extensions** → `...` menu → **Install from VSIX...** → select `vscode-extension\sea-beach-security-0.2.0.vsix`.
 2. **Launch using any shortcut:**
    - **Keyboard shortcut:** **`Ctrl+Alt+B`** (`Cmd+Alt+B` on macOS)
    - **Status Bar:** Click **`▶ Beach Security`** at the bottom-right
