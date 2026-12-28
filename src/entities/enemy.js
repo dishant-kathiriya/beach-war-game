@@ -1153,7 +1153,7 @@ export function createEnemyManager({
     return count;
   }
 
-  function spawnFootUnit(typeId, dropX, dropZ, { hpMultiplier = 1, ignoreCap = false, fromWater = false } = {}) {
+  function spawnFootUnit(typeId, dropX, dropZ, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, ignoreCap = false, fromWater = false } = {}) {
     if (typeId === 'rifle_soldier' && !ignoreCap && countByKind('soldier') >= STEP3_SPAWN_CONFIG.maxActiveSoldiers) {
       return null;
     }
@@ -1189,6 +1189,8 @@ export function createEnemyManager({
       hitType: 'enemy',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'walking',
@@ -1212,7 +1214,7 @@ export function createEnemyManager({
     return spawnFootUnit('rifle_soldier', dropX, dropZ, opts);
   }
 
-  function spawnVessel(typeId, { hpMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
+  function spawnVessel(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
     if (typeId === 'speedboat' && !ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) {
       return null;
     }
@@ -1239,6 +1241,8 @@ export function createEnemyManager({
       hp: scaledHp,
       maxHp: scaledHp,
       hpMultiplier,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'approaching',
@@ -1261,7 +1265,7 @@ export function createEnemyManager({
     return spawnVessel('speedboat', opts);
   }
 
-  function spawnGroundVehicle(typeId, { hpMultiplier = 1, laneX = null } = {}) {
+  function spawnGroundVehicle(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model = typeId === 'tank'
@@ -1288,6 +1292,8 @@ export function createEnemyManager({
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'driving',
@@ -1304,7 +1310,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnHelicopter({ hpMultiplier = 1, laneX = null } = {}) {
+  function spawnHelicopter({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES.helicopter;
     const id = nextId++;
     const model = createHelicopterModel(cfg, id);
@@ -1323,6 +1329,8 @@ export function createEnemyManager({
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'entering',
@@ -1341,7 +1349,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnPatrolWarship({ hpMultiplier = 1, laneX = null } = {}) {
+  function spawnPatrolWarship({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES.patrol_warship;
     const id = nextId++;
     const model = createPatrolWarshipModel(cfg, id);
@@ -1361,6 +1369,8 @@ export function createEnemyManager({
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'approaching',
@@ -1381,51 +1391,56 @@ export function createEnemyManager({
   }
 
   function spawnEnemy(typeId, opts = {}) {
+    const multOpts = {
+      hpMultiplier: opts.hpMultiplier ?? 1,
+      dmgMultiplier: opts.dmgMultiplier ?? 1,
+      rewardMultiplier: opts.rewardMultiplier ?? 1,
+    };
     if (typeId === 'rifle_soldier' || typeId === 'heavy_gunner') {
       const sCfg = ENEMIES[typeId];
       const chosenLane = opts.laneX !== undefined && opts.laneX !== null
         ? opts.laneX
         : STEP3_SPAWN_CONFIG.presetLanes[laneIndex++ % STEP3_SPAWN_CONFIG.presetLanes.length];
       return spawnFootUnit(typeId, chosenLane + randomRange(-1.8, 1.8), sCfg.wadeSpawnZ, {
-        hpMultiplier: opts.hpMultiplier || 1,
+        ...multOpts,
         ignoreCap: true,
         fromWater: true,
       });
     }
     if (typeId === 'speedboat' || typeId === 'landing_craft') {
-      return spawnVessel(typeId, { ...opts, ignoreCap: true });
+      return spawnVessel(typeId, { ...opts, ...multOpts, ignoreCap: true });
     }
     if (typeId === 'jeep' || typeId === 'tank') {
-      return spawnGroundVehicle(typeId, opts);
+      return spawnGroundVehicle(typeId, { ...opts, ...multOpts });
     }
     if (typeId === 'helicopter') {
-      return spawnHelicopter(opts);
+      return spawnHelicopter({ ...opts, ...multOpts });
     }
     if (typeId === 'patrol_warship') {
-      return spawnPatrolWarship(opts);
+      return spawnPatrolWarship({ ...opts, ...multOpts });
     }
     if (typeId === 'dogfighter') {
-      return spawnDogfighter(opts);
+      return spawnDogfighter({ ...opts, ...multOpts });
     }
     if (typeId === 'fighter_jet') {
-      return spawnFighterJet(opts);
+      return spawnFighterJet({ ...opts, ...multOpts });
     }
     if (typeId === 'armed_warship') {
-      return spawnBossWarship('armed_warship');
+      return spawnBossWarship('armed_warship', multOpts);
     }
     if (typeId === 'siege_tank') {
-      return spawnSiegeTank();
+      return spawnSiegeTank(multOpts);
     }
     if (typeId === 'gunship') {
-      return spawnGunship();
+      return spawnGunship(multOpts);
     }
     if (typeId === 'battleship') {
-      return spawnBossWarship('battleship');
+      return spawnBossWarship('battleship', multOpts);
     }
     return null;
   }
 
-  function spawnBossWarship(typeId) {
+  function spawnBossWarship(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model = typeId === 'battleship'
@@ -1435,14 +1450,18 @@ export function createEnemyManager({
     model.root.position.set(0, 0, cfg.spawnZ);
     enemyGroup.add(model.root);
 
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
     const entity = {
       id,
       typeId,
       kind: typeId,
       isBoss: true,
       hitType: 'enemyBoat',
-      hp: cfg.health, // Exact GAME_RULES.md boss HP
-      maxHp: cfg.health,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      hpMultiplier,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'approaching',
@@ -1463,7 +1482,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnSiegeTank() {
+  function spawnSiegeTank({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.siege_tank;
     const id = nextId++;
     const model = createSiegeTankModel(cfg, id);
@@ -1474,14 +1493,17 @@ export function createEnemyManager({
     model.root.position.set(startX, startY, cfg.entryZ);
     enemyGroup.add(model.root);
 
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
     const entity = {
       id,
       typeId: 'siege_tank',
       kind: 'siege_tank',
       isBoss: true,
       hitType: 'enemyBoat',
-      hp: cfg.health,
-      maxHp: cfg.health,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'driving',
@@ -1498,7 +1520,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnGunship() {
+  function spawnGunship({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.gunship;
     const id = nextId++;
     const model = createGunshipModel(cfg, id);
@@ -1506,14 +1528,18 @@ export function createEnemyManager({
     model.root.position.set(0, cfg.spawnY, cfg.spawnZ);
     enemyGroup.add(model.root);
 
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
     const entity = {
       id,
       typeId: 'gunship',
       kind: 'gunship',
       isBoss: true,
       hitType: 'enemyBoat',
-      hp: cfg.health,
-      maxHp: cfg.health,
+      hp: scaledHp,
+      maxHp: scaledHp,
+      hpMultiplier,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'entering',
@@ -1533,7 +1559,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnDogfighter({ hpMultiplier = 1 } = {}) {
+  function spawnDogfighter({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.dogfighter;
     const id = nextId++;
     const model = createDogfighterModel(cfg, id);
@@ -1554,6 +1580,8 @@ export function createEnemyManager({
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'orbiting',
@@ -1570,7 +1598,7 @@ export function createEnemyManager({
     return entity;
   }
 
-  function spawnFighterJet({ hpMultiplier = 1 } = {}) {
+  function spawnFighterJet({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.fighter_jet;
     const id = nextId++;
     const model = createFighterJetModel(cfg, id);
@@ -1589,6 +1617,8 @@ export function createEnemyManager({
       hitType: 'enemyBoat',
       hp: scaledHp,
       maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
       dead: false,
       rewardPaid: false,
       state: 'warning',
@@ -1714,11 +1744,12 @@ export function createEnemyManager({
       if (!enemy.rewardPaid) {
         enemy.rewardPaid = true;
         if (onEnemyKilled) {
+          const scaledReward = Math.max(1, Math.round(enemy.cfg.reward * (enemy.rewardMultiplier ?? 1)));
           onEnemyKilled({
             id: enemy.id,
             typeId: enemy.typeId,
             kind: enemy.kind,
-            reward: enemy.cfg.reward,
+            reward: scaledReward,
             position: enemy.model.root.position.clone(),
           });
         }
@@ -1734,14 +1765,15 @@ export function createEnemyManager({
     return false;
   }
 
-  function fireEnemyShot(root, startOffsetY, startForward, cfg) {
+  function fireEnemyShot(root, startOffsetY, startForward, cfg, dmgMultiplier = 1) {
     const [bx, by, bz] = BASE_CONFIG.hitTargetPos;
     const start = new THREE.Vector3(
       root.position.x + Math.sin(root.rotation.y) * startForward,
       root.position.y + startOffsetY,
       root.position.z + Math.cos(root.rotation.y) * startForward,
     );
-    const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
+    const scaledDamage = Math.max(1, Math.round(cfg.attackDamage * dmgMultiplier));
+    const troopHit = onTroopShot ? onTroopShot(scaledDamage) : null;
     const end = troopHit
       ? troopHit.position.clone()
       : new THREE.Vector3(
@@ -1756,7 +1788,7 @@ export function createEnemyManager({
       speed: cfg.tracerSpeed,
     });
     if (!troopHit && onBaseDamage) {
-      onBaseDamage(cfg.attackDamage);
+      onBaseDamage(scaledDamage);
     }
   }
 
@@ -1820,7 +1852,7 @@ export function createEnemyManager({
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown <= 0) {
         enemy.fireCooldown = cfg.fireInterval;
-        fireEnemyShot(root, 1.2, 0.65, cfg);
+        fireEnemyShot(root, 1.2, 0.65, cfg, enemy.dmgMultiplier ?? 1);
       }
     }
   }
@@ -1882,6 +1914,8 @@ export function createEnemyManager({
             : 0;
           spawnSoldier(root.position.x + offset, cfg.dropSpawnZ, {
             hpMultiplier: enemy.hpMultiplier || 1,
+            dmgMultiplier: enemy.dmgMultiplier ?? 1,
+            rewardMultiplier: enemy.rewardMultiplier ?? 1,
             ignoreCap: true,
             fromWater: false,
           });
@@ -1964,7 +1998,7 @@ export function createEnemyManager({
         const fwd = enemy.kind === 'siege_tank' ? 3.5 : (enemy.kind === 'tank' ? 2.4 : 1.2);
         const prevY = root.rotation.y;
         root.rotation.y = aimYaw;
-        fireEnemyShot(root, startY, fwd, cfg);
+        fireEnemyShot(root, startY, fwd, cfg, enemy.dmgMultiplier ?? 1);
         root.rotation.y = prevY;
       }
     }
@@ -2023,7 +2057,7 @@ export function createEnemyManager({
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown <= 0) {
         enemy.fireCooldown = cfg.fireInterval;
-        fireEnemyShot(root, -0.35, 1.8, cfg);
+        fireEnemyShot(root, -0.35, 1.8, cfg, enemy.dmgMultiplier ?? 1);
       }
     }
   }
@@ -2108,7 +2142,8 @@ export function createEnemyManager({
         const muzzleStart = new THREE.Vector3(0, 0.15, 2.7);
         activeTurret.localToWorld(muzzleStart);
 
-        const troopHit = onTroopShot ? onTroopShot(cfg.attackDamage) : null;
+        const scaledDamage = Math.max(1, Math.round(cfg.attackDamage * (enemy.dmgMultiplier ?? 1)));
+        const troopHit = onTroopShot ? onTroopShot(scaledDamage) : null;
         const end = troopHit
           ? troopHit.position.clone()
           : new THREE.Vector3(
@@ -2123,7 +2158,7 @@ export function createEnemyManager({
           speed: cfg.tracerSpeed,
         });
         if (!troopHit && onBaseDamage) {
-          onBaseDamage(cfg.attackDamage);
+          onBaseDamage(scaledDamage);
         }
       }
     }
@@ -2232,7 +2267,7 @@ export function createEnemyManager({
     enemy.fireCooldown -= dt;
     if (enemy.fireCooldown <= 0) {
       enemy.fireCooldown = cfg.fireInterval;
-      fireEnemyShot(root, -0.35, 1.4, cfg);
+      fireEnemyShot(root, -0.35, 1.4, cfg, enemy.dmgMultiplier ?? 1);
     }
   }
 
@@ -2284,7 +2319,7 @@ export function createEnemyManager({
           vz: (bz - bombMesh.position.z) / fallTime,
           fallSpeed: cfg.bombFallSpeed,
           targetY: by,
-          damage: cfg.bombDamage,
+          damage: Math.max(1, Math.round(cfg.bombDamage * (enemy.dmgMultiplier ?? 1))),
         });
       }
 
@@ -2318,7 +2353,9 @@ export function createEnemyManager({
         for (let i = 0; i < cfg.supportCount; i++) {
           const lane = randomRange(-12, 12);
           spawnFootUnit('rifle_soldier', lane, ENEMIES.rifle_soldier.wadeSpawnZ, {
-            hpMultiplier: 1,
+            hpMultiplier: enemy.hpMultiplier || 1,
+            dmgMultiplier: enemy.dmgMultiplier ?? 1,
+            rewardMultiplier: enemy.rewardMultiplier ?? 1,
             ignoreCap: true,
             fromWater: true,
           });
@@ -2403,7 +2440,8 @@ export function createEnemyManager({
             t.fireCooldown = cfg.turretFireInterval;
             const muzzleStart = new THREE.Vector3(0, 0.15, 4.4);
             t.pivot.localToWorld(muzzleStart);
-            const troopHit = onTroopShot ? onTroopShot(cfg.turretDamage) : null;
+            const scaledTurretDmg = Math.max(1, Math.round(cfg.turretDamage * (enemy.dmgMultiplier ?? 1)));
+            const troopHit = onTroopShot ? onTroopShot(scaledTurretDmg) : null;
             const end = troopHit
               ? troopHit.position.clone()
               : new THREE.Vector3(
@@ -2418,7 +2456,7 @@ export function createEnemyManager({
               speed: cfg.tracerSpeed,
             });
             if (!troopHit && onBaseDamage) {
-              onBaseDamage(cfg.turretDamage);
+              onBaseDamage(scaledTurretDmg);
             }
           }
         }

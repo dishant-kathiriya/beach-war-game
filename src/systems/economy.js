@@ -1,10 +1,14 @@
 import { ECONOMY_CONFIG } from '../data/economy.js';
 
-export function createEconomySystem() {
+export function createEconomySystem({ onChange } = {}) {
   let money = ECONOMY_CONFIG.startingMoney;
   let kills = 0;
   let pulseTimer = 0;
   const paidEnemyIds = new Set();
+
+  function notify() {
+    if (onChange) onChange(money);
+  }
 
   function awardKill(enemyId, amount) {
     if (enemyId === undefined || enemyId === null) return false;
@@ -14,6 +18,7 @@ export function createEconomySystem() {
     money += amount;
     kills += 1;
     pulseTimer = ECONOMY_CONFIG.moneyPulseDuration;
+    notify();
     return true;
   }
 
@@ -21,6 +26,7 @@ export function createEconomySystem() {
     if (amount <= 0) return false;
     money += amount;
     pulseTimer = ECONOMY_CONFIG.moneyPulseDuration;
+    notify();
     return true;
   }
 
@@ -28,7 +34,20 @@ export function createEconomySystem() {
     if (!Number.isFinite(amount) || amount < 0 || money < amount) return false;
     money -= amount;
     pulseTimer = ECONOMY_CONFIG.moneyPulseDuration;
+    notify();
     return true;
+  }
+
+  function setMoney(amount) {
+    money = Number.isFinite(amount) && amount >= 0 ? Math.floor(amount) : 0;
+    pulseTimer = 0;
+    notify();
+  }
+
+  function resetLevelStats() {
+    kills = 0;
+    pulseTimer = 0;
+    paidEnemyIds.clear();
   }
 
   function update(dt) {
@@ -42,6 +61,7 @@ export function createEconomySystem() {
     kills = 0;
     pulseTimer = 0;
     paidEnemyIds.clear();
+    notify();
   }
 
   function getState() {
@@ -52,5 +72,5 @@ export function createEconomySystem() {
     };
   }
 
-  return { awardKill, awardBonus, spend, update, reset, getState };
+  return { awardKill, awardBonus, spend, setMoney, resetLevelStats, update, reset, getState };
 }

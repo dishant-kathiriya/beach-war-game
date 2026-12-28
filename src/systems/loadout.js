@@ -137,6 +137,60 @@ export function createLoadoutSystem({ turret } = {}) {
     return true;
   }
 
+  function serialize() {
+    const upgOut = {};
+    for (const id of WEAPON_ORDER) {
+      upgOut[id] = { ...getUpgrades(id) };
+    }
+    return {
+      ownedWeapons: Array.from(ownedWeapons),
+      equippedWeaponId,
+      ownedSkins: Array.from(ownedSkins),
+      equippedSkinId,
+      upgradesByWeapon: upgOut,
+    };
+  }
+
+  function hydrate(saved) {
+    ownedWeapons.clear();
+    ownedWeapons.add('light_mg');
+    if (saved && Array.isArray(saved.ownedWeapons)) {
+      for (const id of saved.ownedWeapons) {
+        if (WEAPONS[id]) ownedWeapons.add(id);
+      }
+    }
+    equippedWeaponId = saved && ownedWeapons.has(saved.equippedWeaponId)
+      ? saved.equippedWeaponId
+      : 'light_mg';
+
+    ownedSkins.clear();
+    ownedSkins.add('standard');
+    if (saved && Array.isArray(saved.ownedSkins)) {
+      for (const id of saved.ownedSkins) {
+        if (SKINS[id]) ownedSkins.add(id);
+      }
+    }
+    equippedSkinId = saved && ownedSkins.has(saved.equippedSkinId)
+      ? saved.equippedSkinId
+      : 'standard';
+
+    for (const id of WEAPON_ORDER) {
+      const next = makeEmptyUpgrades();
+      const src = saved && saved.upgradesByWeapon ? saved.upgradesByWeapon[id] : null;
+      if (src && typeof src === 'object') {
+        for (const key of Object.keys(next)) {
+          const val = Number(src[key]);
+          if (Number.isInteger(val) && val >= 0) {
+            next[key] = Math.min(UPGRADE_CONFIG.maxLevel, val);
+          }
+        }
+      }
+      upgradesByWeapon[id] = next;
+    }
+
+    applyToTurret();
+  }
+
   function reset() {
     ownedWeapons.clear();
     ownedWeapons.add('light_mg');
@@ -178,6 +232,8 @@ export function createLoadoutSystem({ turret } = {}) {
     unlockSkin,
     equipSkin,
     applyToTurret,
+    serialize,
+    hydrate,
     reset,
     getState,
   };

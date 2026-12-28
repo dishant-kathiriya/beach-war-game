@@ -5,6 +5,8 @@ import { QUALITY_ORDER, QUALITY_PRESETS } from '../data/quality.js';
 
 export function createHud({
   onRestart,
+  onNextLevel,
+  onReturnToLevels,
   onStartEarly,
   onAirStrikeClick,
   onQualityChange,
@@ -121,18 +123,25 @@ export function createHud({
     <div class="gameover-overlay" id="hud-gameover" hidden>
       <div class="gameover-card">
         <img src="/assets/icons/health.svg" alt="" class="gameover-icon" />
-        <h1 class="gameover-title">GAME OVER</h1>
-        <p class="gameover-subtitle">The beach bunker has fallen.</p>
-        <button type="button" class="restart-btn" id="hud-restart-btn">Restart</button>
+        <h1 class="gameover-title">LEVEL FAILED</h1>
+        <p class="gameover-subtitle" id="hud-gameover-subtitle">The beach bunker has fallen.</p>
+        <div class="overlay-btn-row">
+          <button type="button" class="restart-btn" id="hud-restart-btn">Retry Level</button>
+          <button type="button" class="menu-secondary-btn" id="hud-gameover-map-btn">Level Map</button>
+        </div>
       </div>
     </div>
 
     <div class="gameover-overlay" id="hud-victory" hidden>
       <div class="gameover-card victory-card">
         <img src="/assets/icons/wave.svg" alt="" class="gameover-icon" />
-        <h1 class="victory-title">VICTORY</h1>
-        <p class="gameover-subtitle">You defended the beach through all 20 waves.</p>
-        <button type="button" class="restart-btn" id="hud-victory-restart-btn">Play Again</button>
+        <h1 class="victory-title" id="hud-victory-title">LEVEL CLEAR</h1>
+        <p class="gameover-subtitle" id="hud-victory-subtitle">Next level unlocked!</p>
+        <div class="overlay-btn-row">
+          <button type="button" class="restart-btn" id="hud-next-level-btn">Next Level</button>
+          <button type="button" class="menu-secondary-btn" id="hud-victory-restart-btn">Replay</button>
+          <button type="button" class="menu-secondary-btn" id="hud-victory-map-btn">Level Map</button>
+        </div>
       </div>
     </div>
   `;
@@ -186,9 +195,15 @@ export function createHud({
   const weaponHintText = root.querySelector('#hud-weapon-hint-text');
   const reloadIcon = root.querySelector('#hud-reload-icon');
   const gameOverEl = root.querySelector('#hud-gameover');
+  const gameOverSubtitle = root.querySelector('#hud-gameover-subtitle');
   const victoryEl = root.querySelector('#hud-victory');
+  const victoryTitle = root.querySelector('#hud-victory-title');
+  const victorySubtitle = root.querySelector('#hud-victory-subtitle');
   const restartBtn = root.querySelector('#hud-restart-btn');
+  const gameOverMapBtn = root.querySelector('#hud-gameover-map-btn');
+  const nextLevelBtn = root.querySelector('#hud-next-level-btn');
   const victoryRestartBtn = root.querySelector('#hud-victory-restart-btn');
+  const victoryMapBtn = root.querySelector('#hud-victory-map-btn');
   const airStrikeBtn = root.querySelector('#hud-airstrike-btn');
   const airStrikeSub = root.querySelector('#hud-airstrike-sub');
   const airStrikeProgress = root.querySelector('#hud-airstrike-progress');
@@ -207,6 +222,13 @@ export function createHud({
   if (onRestart) {
     restartBtn.addEventListener('click', onRestart);
     victoryRestartBtn.addEventListener('click', onRestart);
+  }
+  if (onNextLevel) {
+    nextLevelBtn.addEventListener('click', onNextLevel);
+  }
+  if (onReturnToLevels) {
+    gameOverMapBtn.addEventListener('click', onReturnToLevels);
+    victoryMapBtn.addEventListener('click', onReturnToLevels);
   }
 
   if (onStartEarly) {
@@ -299,16 +321,34 @@ export function createHud({
     activePopups.length = 0;
   }
 
-  function update(state, baseState, economyState, waveState, warningState, bossState, airStrikeState) {
+  function setQualitySelection(id) {
+    for (const b of qualityBtns) {
+      b.classList.toggle('is-active', b.dataset.quality === id);
+    }
+  }
+
+  function update(state, baseState, economyState, waveState, warningState, bossState, airStrikeState, levelMeta) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     const isVictory = Boolean(waveState && waveState.victory);
     const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
 
     gameOverEl.hidden = !isGameOver;
     victoryEl.hidden = !isVictory;
-    // Shop overlay handles the wave break UI in Step 6A
+    // Shop overlay handles the wave break UI
     breakCard.hidden = true;
     crosshair.style.display = isGameOver || isVictory || isBreak ? 'none' : 'block';
+
+    if (isGameOver && waveState && waveState.campaign) {
+      gameOverSubtitle.textContent = `Campaign ${waveState.campaign} · Level ${waveState.level} — retry keeps your saved gear.`;
+    }
+    if (isVictory && waveState && waveState.campaign) {
+      victoryTitle.textContent = `LEVEL ${waveState.level} CLEAR`;
+      const hasNext = Boolean(levelMeta && levelMeta.hasNextPlayable);
+      nextLevelBtn.hidden = !hasNext;
+      victorySubtitle.textContent = hasNext
+        ? `Level ${waveState.level + 1} is now unlocked! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`
+        : `Campaign 1 slice complete (Levels 1–3)! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+    }
 
     if (economyState) {
       moneyValue.textContent = `${ECONOMY_CONFIG.currencySymbol}${economyState.money}`;
@@ -316,7 +356,9 @@ export function createHud({
     }
 
     if (waveState) {
-      waveTitle.textContent = `WAVE ${waveState.wave}/${waveState.maxWave}`;
+      waveTitle.textContent = waveState.campaign
+        ? `C${waveState.campaign} · L${waveState.level} · W${waveState.wave}/${waveState.maxWave}`
+        : `WAVE ${waveState.wave}/${waveState.maxWave}`;
       if (waveState.phase === 'break') {
         const secs = Math.ceil(waveState.breakTimeLeft);
         waveSub.textContent = `Break ${secs}s`;
@@ -329,7 +371,8 @@ export function createHud({
         waveSub.textContent = `${waveState.enemiesRemaining} left`;
       }
 
-      if (waveState.bannerActive && !isGameOver && !isVictory) {
+      const bossActive = Boolean(bossState && bossState.active);
+      if (waveState.bannerActive && !isGameOver && !isVictory && !bossActive) {
         waveBanner.hidden = false;
         waveBanner.textContent = waveState.bannerText;
       } else {
@@ -457,5 +500,5 @@ export function createHud({
     }
   }
 
-  return { update, spawnMoneyPopup, updatePopups, clearPopups };
+  return { update, setQualitySelection, spawnMoneyPopup, updatePopups, clearPopups };
 }

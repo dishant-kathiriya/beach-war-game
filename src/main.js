@@ -1,9 +1,10 @@
 import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
+import { isPlayableSlice } from './data/campaigns.js';
 import { BASE_CONFIG, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
-import { DEFAULT_QUALITY, QUALITY_PRESETS } from './data/quality.js';
+import { QUALITY_PRESETS } from './data/quality.js';
 import { SKINS, WEAPONS } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
@@ -20,16 +21,26 @@ import { createTroopManager } from './entities/troop.js';
 import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
 import { createLoadoutSystem } from './systems/loadout.js';
+import { createSaveSystem } from './systems/save.js';
 import { createWaveSystem } from './systems/waves.js';
 import { createAirStrikeSystem } from './systems/airstrike.js';
 import { createHud } from './ui/hud.js';
+import { createMenusUI } from './ui/menus.js';
 import { createShopUI } from './ui/shop.js';
 
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
 
-  let currentQualityId = DEFAULT_QUALITY;
+  const save = createSaveSystem({ allowTestSlot: import.meta.env.DEV });
+  const initialSave = save.getData();
+
+  let currentQualityId = initialSave.qualityId;
   const initialPreset = QUALITY_PRESETS[currentQualityId];
+
+  let activeCampaign = 1;
+  let activeLevel = 1;
+  let inMenu = true;
+  let isHydrating = false;
 
   const renderer = new THREE.WebGLRenderer({ antialias: rCfg.antialias });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialPreset.maxPixelRatio));
@@ -78,7 +89,27 @@ function init() {
   particles.applyQuality(currentQualityId);
   lights.applyQuality(initialPreset);
 
-  function setQuality(qualityId) {
+  let economy = null;
+  let loadout = null;
+  let hud = null;
+  let menus = null;
+
+  function buildSaveSnapshot() {
+    const existing = save.getData();
+    return {
+      ...existing,
+      money: economy ? economy.getState().money : existing.money,
+      loadout: loadout ? loadout.serialize() : existing.loadout,
+      qualityId: currentQualityId,
+    };
+  }
+
+  function persistProgress() {
+    if (isHydrating || !economy || !loadout) return;
+    save.persist(buildSaveSnapshot());
+  }
+
+  function setQuality(qualityId, { persist = true } = {}) {
     const preset = QUALITY_PRESETS[qualityId];
     if (!preset) return;
     currentQualityId = qualityId;
@@ -93,6 +124,8 @@ function init() {
     ocean.applyQuality(qualityId);
     sky.applyQuality(qualityId);
     particles.applyQuality(qualityId);
+    if (hud) hud.setQualitySelection(qualityId);
+    if (persist) persistProgress();
   }
 
   const projectiles = createProjectiles(scene, turret.muzzleAnchor, ocean, particles);
@@ -115,7 +148,7 @@ function init() {
   }
 
   function onBaseDamage(amount) {
-    if (baseState.gameOver || waves.getState().victory) return;
+    if (inMenu || baseState.gameOver || waves.getState().victory) return;
     baseState.health = Math.max(0, baseState.health - amount);
     baseState.damageFlash = BASE_CONFIG.damageFlashDuration;
 
@@ -127,8 +160,25 @@ function init() {
     }
   }
 
-  const economy = createEconomySystem();
-  const loadout = createLoadoutSystem({ turret });
+  economy = createEconomySystem({
+    onChange() {
+      persistProgress();
+    },
+  });
+  loadout = createLoadoutSystem({ turret });
+
+  function hydrateFromSave(data) {
+    isHydrating = true;
+    economy.setMoney(data.money);
+    loadout.hydrate(data.loadout);
+    if (data.qualityId && data.qualityId !== currentQualityId) {
+      setQuality(data.qualityId, { persist: false });
+    } else if (hud) {
+      hud.setQualitySelection(currentQualityId);
+    }
+    combat.syncWeapon({ refillAmmo: true });
+    isHydrating = false;
+  }
 
   let troops = null;
 
@@ -166,6 +216,8 @@ function init() {
     loadout,
   });
 
+  hydrateFromSave(initialSave);
+
   const airstrike = createAirStrikeSystem({
     scene,
     camera,
@@ -186,6 +238,11 @@ function init() {
         onAircraftWarning(`BOSS WARNING · ${ENEMIES[bossId].name.toUpperCase()}!`, 3.0);
       }
     },
+    onLevelComplete({ campaign, level }) {
+      persistProgress();
+      save.markLevelCleared(campaign, level);
+      if (menus) menus.refresh();
+    },
   });
 
   function startNextWave() {
@@ -201,12 +258,14 @@ function init() {
     if (!economy.spend(weapon.price)) return false;
     loadout.unlockWeapon(weaponId);
     combat.syncWeapon({ refillAmmo: true });
+    persistProgress();
     return true;
   }
 
   function equipWeapon(weaponId) {
     if (!loadout.equipWeapon(weaponId)) return false;
     combat.syncWeapon({ refillAmmo: true });
+    persistProgress();
     return true;
   }
 
@@ -216,6 +275,7 @@ function init() {
     if (cost === null || !economy.spend(cost)) return false;
     loadout.applyUpgrade(weaponId, upgradeKey);
     combat.syncWeapon({ refillAmmo: upgradeKey === 'ammo' });
+    persistProgress();
     return true;
   }
 
@@ -224,11 +284,14 @@ function init() {
     if (!skin || loadout.ownsSkin(skinId)) return false;
     if (!economy.spend(skin.price)) return false;
     loadout.unlockSkin(skinId);
+    persistProgress();
     return true;
   }
 
   function equipSkin(skinId) {
-    return loadout.equipSkin(skinId);
+    const ok = loadout.equipSkin(skinId);
+    if (ok) persistProgress();
+    return ok;
   }
 
   function buyTroop(typeId) {
@@ -270,29 +333,70 @@ function init() {
     onBuyArmour: buyArmour,
   });
 
-  function restartGame() {
+  function clearBattlefield() {
     baseState.maxHealth = BASE_CONFIG.maxHealth;
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
     baseState.gameOver = false;
     warningState.text = '';
     warningState.timer = 0;
-    document.body.classList.remove('is-gameover', 'is-break', 'is-victory');
+    document.body.classList.remove('is-gameover', 'is-break', 'is-victory', 'is-airstrike-targeting');
 
-    economy.reset();
-    loadout.reset();
+    economy.resetLevelStats();
     troops.reset();
     enemies.reset();
     projectiles.reset();
     particles.reset();
     airstrike.reset();
     combat.reset();
-    waves.reset();
     shop.reset();
-    hud.clearPopups();
+    if (hud) hud.clearPopups();
+  }
+
+  function launchLevel(campaign, level) {
+    activeCampaign = campaign;
+    activeLevel = level;
+    inMenu = false;
+    clearBattlefield();
+    if (menus) menus.setScreen('playing');
+    waves.startLevel({ campaign, level });
+  }
+
+  function retryCurrentLevel() {
+    launchLevel(activeCampaign, activeLevel);
+  }
+
+  function playNextLevel() {
+    const nextLevel = activeLevel + 1;
+    if (isPlayableSlice(activeCampaign, nextLevel) && save.isLevelUnlocked(activeCampaign, nextLevel)) {
+      launchLevel(activeCampaign, nextLevel);
+    } else {
+      returnToLevelMap();
+    }
+  }
+
+  function returnToLevelMap() {
+    inMenu = true;
+    clearBattlefield();
+    waves.stopToMenu();
+    combat.setEnabled(false);
+    if (menus) menus.openLevelMap(activeCampaign);
+  }
+
+  function resetAllProgress() {
+    const clean = save.resetSave();
+    activeCampaign = 1;
+    activeLevel = 1;
+    inMenu = true;
+    clearBattlefield();
+    waves.stopToMenu();
+    combat.setEnabled(false);
+    hydrateFromSave(clean);
+    if (menus) menus.refresh();
   }
 
   function toggleAirStrikeTargeting() {
+    if (inMenu) return;
     const waveState = waves.getState();
     if (baseState.gameOver || waveState.victory || waveState.phase !== 'fighting') return;
     airstrike.toggleTargeting();
@@ -307,16 +411,25 @@ function init() {
     }
   });
 
-  const hud = createHud({
-    onRestart: restartGame,
+  hud = createHud({
+    onRestart: retryCurrentLevel,
+    onNextLevel: playNextLevel,
+    onReturnToLevels: returnToLevelMap,
     onStartEarly: startNextWave,
     onAirStrikeClick: toggleAirStrikeTargeting,
-    onQualityChange: setQuality,
+    onQualityChange: (id) => setQuality(id, { persist: true }),
     initialQuality: currentQualityId,
   });
 
-  // Dev-only test keys & FPS counter (stripped completely from production builds)
+  menus = createMenusUI({
+    save,
+    onPlayLevel: launchLevel,
+    onResetProgress: resetAllProgress,
+  });
+
+  // Dev-only test keys, FPS counter & separate test-save badge (stripped from production builds)
   let devFpsEl = null;
+  let devSaveBadge = null;
   let devFpsFrames = 0;
   let devFpsElapsed = 0;
   if (import.meta.env.DEV) {
@@ -326,12 +439,41 @@ function init() {
     devFpsEl.textContent = 'FPS --';
     document.body.appendChild(devFpsEl);
 
+    devSaveBadge = document.createElement('button');
+    devSaveBadge.type = 'button';
+    devSaveBadge.className = 'dev-save-badge';
+    devSaveBadge.id = 'dev-save-badge';
+    devSaveBadge.textContent = 'TEST SAVE · Switch to Real';
+    devSaveBadge.hidden = save.getActiveSlot() !== 'test';
+    devSaveBadge.addEventListener('click', (event) => {
+      event.stopPropagation();
+      const realData = save.switchToRealSlot();
+      devSaveBadge.hidden = true;
+      inMenu = true;
+      clearBattlefield();
+      waves.stopToMenu();
+      combat.setEnabled(false);
+      hydrateFromSave(realData);
+      menus.setScreen('main_menu');
+    });
+    document.body.appendChild(devSaveBadge);
+
+    function ensureTestSaveSlot() {
+      if (save.getActiveSlot() !== 'test') {
+        save.enterTestSlot(buildSaveSnapshot());
+        devSaveBadge.hidden = false;
+      }
+    }
+
     window.addEventListener('keydown', (event) => {
       if (event.repeat) return;
       if (event.code === 'KeyM') {
+        ensureTestSaveSlot();
         economy.awardBonus(DEV_TEST_MONEY);
+        menus.refresh();
       } else if (event.code === 'KeyN') {
-        if (baseState.gameOver || waves.getState().victory) return;
+        if (inMenu || baseState.gameOver || waves.getState().victory) return;
+        ensureTestSaveSlot();
         const phase = waves.getState().phase;
         if (phase === 'fighting') {
           enemies.clearAll();
@@ -371,57 +513,73 @@ function init() {
       warningState.timer = Math.max(0, warningState.timer - dt);
     }
 
-    const waveStateBefore = waves.getState();
-    if (!baseState.gameOver && !waveStateBefore.victory) {
-      enemies.update(dt, elapsed, { spawningEnabled: false, camera });
-      waves.update(dt);
+    if (!inMenu) {
+      const waveStateBefore = waves.getState();
+      if (!baseState.gameOver && !waveStateBefore.victory) {
+        enemies.update(dt, elapsed, { spawningEnabled: false, camera });
+        waves.update(dt);
+      }
+
+      const waveState = waves.getState();
+      const isBreak = !baseState.gameOver && !waveState.victory && waveState.phase === 'break';
+      if (baseState.gameOver || waveState.victory || isBreak) {
+        airstrike.cancelTargeting();
+      }
+      const airStrikeState = airstrike.getState();
+      const canCombatRun =
+        !baseState.gameOver &&
+        !waveState.victory &&
+        waveState.phase === 'fighting' &&
+        !airStrikeState.targeting;
+      combat.setEnabled(canCombatRun);
+
+      troops.update(dt, elapsed, {
+        active: !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting',
+        camera,
+      });
+      airstrike.update(dt, elapsed);
+
+      document.body.classList.toggle('is-break', isBreak);
+      document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
+      document.body.classList.toggle('is-airstrike-targeting', airStrikeState.targeting);
+
+      combat.update(dt);
+      projectiles.update(dt);
+      particles.update(dt);
+      economy.update(dt);
+      hud.updatePopups(dt, camera);
+      const nextLvl = activeLevel + 1;
+      hud.update(
+        combat.getState(),
+        baseState,
+        economy.getState(),
+        waveState,
+        warningState,
+        enemies.getBossState(),
+        airStrikeState,
+        {
+          hasNextPlayable: isPlayableSlice(activeCampaign, nextLvl),
+        },
+      );
+      shop.update({
+        waveState,
+        economyState: economy.getState(),
+        baseState,
+        loadout,
+        troopState: troops.getState(),
+        visible: isBreak,
+      });
+    } else {
+      combat.setEnabled(false);
+      shop.update({
+        waveState: waves.getState(),
+        economyState: economy.getState(),
+        baseState,
+        loadout,
+        troopState: troops.getState(),
+        visible: false,
+      });
     }
-
-    const waveState = waves.getState();
-    const isBreak = !baseState.gameOver && !waveState.victory && waveState.phase === 'break';
-    if (baseState.gameOver || waveState.victory || isBreak) {
-      airstrike.cancelTargeting();
-    }
-    const airStrikeState = airstrike.getState();
-    const canCombatRun =
-      !baseState.gameOver &&
-      !waveState.victory &&
-      waveState.phase === 'fighting' &&
-      !airStrikeState.targeting;
-    combat.setEnabled(canCombatRun);
-
-    troops.update(dt, elapsed, {
-      active: !baseState.gameOver && !waveState.victory && waveState.phase === 'fighting',
-      camera,
-    });
-    airstrike.update(dt, elapsed);
-
-    document.body.classList.toggle('is-break', isBreak);
-    document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
-    document.body.classList.toggle('is-airstrike-targeting', airStrikeState.targeting);
-
-    combat.update(dt);
-    projectiles.update(dt);
-    particles.update(dt);
-    economy.update(dt);
-    hud.updatePopups(dt, camera);
-    hud.update(
-      combat.getState(),
-      baseState,
-      economy.getState(),
-      waveState,
-      warningState,
-      enemies.getBossState(),
-      airStrikeState,
-    );
-    shop.update({
-      waveState,
-      economyState: economy.getState(),
-      baseState,
-      loadout,
-      troopState: troops.getState(),
-      visible: isBreak,
-    });
 
     renderer.render(scene, camera);
 

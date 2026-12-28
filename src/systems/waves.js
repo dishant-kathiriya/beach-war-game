@@ -1,3 +1,4 @@
+import { getLevelData } from '../data/campaigns.js';
 import { BOSS_WAVES, WAVE_CONFIG, WAVE_ENEMY_COSTS } from '../data/waves.js';
 
 export function getWaveBudget(wave) {
@@ -32,10 +33,12 @@ export function createWaveSystem({
   economy,
   onWaveStart,
   onWaveClear,
+  onLevelComplete,
   onVictory,
 } = {}) {
   let wave = WAVE_CONFIG.startWave;
-  let phase = 'fighting'; // 'fighting' | 'break' | 'victory'
+  let maxWave = WAVE_CONFIG.maxWave;
+  let phase = 'idle'; // 'idle' | 'fighting' | 'break' | 'victory'
   let spawnQueue = [];
   let spawnTimer = 0;
   let spawnInterval = getWaveSpawnInterval(wave);
@@ -45,8 +48,123 @@ export function createWaveSystem({
   let bannerTimer = 0;
   let laneCursor = 0;
   let bonusPaidForWave = 0;
+  let activeLevel = null; // When set, runs campaign level mode (NO +8% per-wave HP growth!)
+
+  function getActiveHpMultiplier(waveNumber) {
+    if (activeLevel) return activeLevel.enemyStatMult;
+    return getWaveHpMultiplier(waveNumber);
+  }
+
+  function getActiveDmgMultiplier() {
+    if (activeLevel) return activeLevel.enemyStatMult;
+    return 1;
+  }
+
+  function getActiveRewardMultiplier() {
+    if (activeLevel) return activeLevel.rewardMult;
+    return 1;
+  }
+
+  function getActiveBudget(waveNumber) {
+    if (activeLevel) {
+      return activeLevel.waveBudgets[waveNumber - 1] ?? activeLevel.waveBudgets[activeLevel.waveBudgets.length - 1];
+    }
+    return getWaveBudget(waveNumber);
+  }
+
+  function getActiveBonus(waveNumber) {
+    if (activeLevel) {
+      const baseBonus = activeLevel.waveBonusBase + activeLevel.waveBonusPerWave * waveNumber;
+      const clearExtra = waveNumber >= activeLevel.waveCount ? activeLevel.levelClearBonus : 0;
+      return Math.round(baseBonus * activeLevel.rewardMult) + clearExtra;
+    }
+    return getWaveBonus(waveNumber);
+  }
+
+  function getActiveSpawnInterval(waveNumber) {
+    if (activeLevel) {
+      return activeLevel.spawnIntervalByWave[waveNumber - 1] ?? WAVE_CONFIG.spawnIntervalMin;
+    }
+    return getWaveSpawnInterval(waveNumber);
+  }
+
+  function getBossForWave(waveNumber) {
+    if (activeLevel) {
+      return activeLevel.bossId && waveNumber === activeLevel.bossWave ? activeLevel.bossId : null;
+    }
+    return BOSS_WAVES[waveNumber] || null;
+  }
+
+  function buildCampaignSpawnQueue(levelData, waveNumber) {
+    const budget = levelData.waveBudgets[waveNumber - 1] ?? levelData.waveBudgets[levelData.waveBudgets.length - 1];
+    let remaining = budget;
+    const queue = [];
+
+    const bossId = levelData.bossId && waveNumber === levelData.bossWave ? levelData.bossId : null;
+    const hasBoss = Boolean(bossId && enemies.canSpawn && enemies.canSpawn(bossId));
+
+    const allowedTypes = levelData.enemyTypes.filter((typeId) => {
+      if (!enemies.canSpawn || !enemies.canSpawn(typeId)) return false;
+      if (typeId === 'speedboat' && waveNumber < levelData.firstBoatWave) return false;
+      if (typeId === 'heavy_gunner' && waveNumber < (levelData.heavyFromWave ?? 1)) return false;
+      if (typeId === 'jeep' && waveNumber < (levelData.jeepFromWave ?? 1)) return false;
+      return Boolean(WAVE_ENEMY_COSTS[typeId]);
+    });
+
+    const available = allowedTypes.map((typeId) => ({
+      typeId,
+      cost: WAVE_ENEMY_COSTS[typeId].cost,
+    }));
+
+    if (available.length === 0) {
+      return hasBoss ? [bossId] : queue;
+    }
+
+    // Guarantee one speedboat once unlocked in the level (and cap easy Level 1 to 1 boat/wave)
+    const boatEntry = available.find((item) => item.typeId === 'speedboat');
+    if (boatEntry && waveNumber >= levelData.firstBoatWave && remaining >= boatEntry.cost) {
+      queue.push('speedboat');
+      remaining -= boatEntry.cost;
+    }
+
+    // Guarantee one heavy gunner or jeep on its intro wave for variety
+    for (const typeId of ['heavy_gunner', 'jeep']) {
+      const entry = available.find((item) => item.typeId === typeId);
+      const introWave = typeId === 'heavy_gunner' ? (levelData.heavyFromWave ?? 1) : (levelData.jeepFromWave ?? 1);
+      if (entry && waveNumber === introWave && remaining >= entry.cost) {
+        queue.push(typeId);
+        remaining -= entry.cost;
+      }
+    }
+
+    const fillerPool = levelData.campaignNumber === 1 && levelData.levelNumber === 1
+      ? available.filter((item) => item.typeId === 'rifle_soldier')
+      : available;
+    const pool = fillerPool.length > 0 ? fillerPool : available;
+
+    const cheapest = Math.min(...pool.map((item) => item.cost));
+    let safety = 0;
+    while (remaining >= cheapest && safety < 200) {
+      safety += 1;
+      const affordable = pool.filter((item) => item.cost <= remaining);
+      if (affordable.length === 0) break;
+      const pick = affordable[Math.floor(Math.random() * affordable.length)];
+      queue.push(pick.typeId);
+      remaining -= pick.cost;
+    }
+
+    shuffle(queue);
+    if (hasBoss) {
+      queue.unshift(bossId);
+    }
+    return queue;
+  }
 
   function buildSpawnQueue(waveNumber) {
+    if (activeLevel) {
+      return buildCampaignSpawnQueue(activeLevel, waveNumber);
+    }
+
     const budget = getWaveBudget(waveNumber);
     let remaining = budget;
     const queue = [];
@@ -66,7 +184,6 @@ export function createWaveSystem({
       return hasBoss ? [bossId] : queue;
     }
 
-    // Guarantee at least one speedboat from wave 2 onward when available and affordable
     if (waveNumber >= WAVE_CONFIG.firstBoatWave) {
       const boatEntry = available.find((item) => item.typeId === 'speedboat');
       if (boatEntry && remaining >= boatEntry.cost) {
@@ -75,7 +192,6 @@ export function createWaveSystem({
       }
     }
 
-    // Guarantee at least one of any enemy unlocking on this exact wave so players always see it
     for (const item of available) {
       const info = WAVE_ENEMY_COSTS[item.typeId];
       if (info && info.firstWave === waveNumber && item.typeId !== 'rifle_soldier' && item.typeId !== 'speedboat') {
@@ -98,7 +214,6 @@ export function createWaveSystem({
     }
 
     shuffle(queue);
-    // Always place the wave boss first so its entrance, warning, and health bar lead the wave
     if (hasBoss) {
       queue.unshift(bossId);
     }
@@ -111,29 +226,54 @@ export function createWaveSystem({
   }
 
   function startWave(waveNumber) {
-    wave = Math.max(WAVE_CONFIG.startWave, Math.min(WAVE_CONFIG.maxWave, waveNumber));
+    wave = Math.max(WAVE_CONFIG.startWave, Math.min(maxWave, waveNumber));
     phase = 'fighting';
     spawnQueue = buildSpawnQueue(wave);
-    spawnInterval = getWaveSpawnInterval(wave);
+    spawnInterval = getActiveSpawnInterval(wave);
     spawnTimer = 0.55;
     breakTimeLeft = 0;
-    const isBoss = Boolean(BOSS_WAVES[wave]);
-    const bossId = BOSS_WAVES[wave] || null;
-    const bossAvailable = isBoss && enemies.canSpawn && enemies.canSpawn(bossId);
-    showBanner(bossAvailable ? `WAVE ${wave} · BOSS` : `WAVE ${wave}`);
+
+    const bossId = getBossForWave(wave);
+    const bossAvailable = Boolean(bossId && enemies.canSpawn && enemies.canSpawn(bossId));
+    const label = activeLevel ? `C${activeLevel.campaignNumber} · L${activeLevel.levelNumber} · W${wave}/${maxWave}` : `WAVE ${wave}`;
+    showBanner(bossAvailable ? `${label} · BOSS` : label);
+
     if (onWaveStart) {
       onWaveStart({
         wave,
-        isBossWave: isBoss,
+        maxWave,
+        campaign: activeLevel ? activeLevel.campaignNumber : null,
+        level: activeLevel ? activeLevel.levelNumber : null,
+        isBossWave: Boolean(bossId),
         bossId: bossAvailable ? bossId : null,
         bossAvailable,
-        budget: getWaveBudget(wave),
+        budget: getActiveBudget(wave),
       });
     }
   }
 
+  function startLevel({ campaign, level }) {
+    const data = getLevelData(campaign, level);
+    if (!data) return false;
+    activeLevel = data;
+    maxWave = data.waveCount;
+    laneCursor = 0;
+    bonusPaidForWave = 0;
+    lastBonus = 0;
+    startWave(1);
+    return true;
+  }
+
+  function stopToMenu() {
+    phase = 'idle';
+    spawnQueue = [];
+    breakTimeLeft = 0;
+    bannerTimer = 0;
+    bannerText = '';
+  }
+
   function clearCurrentWave() {
-    const bonus = getWaveBonus(wave);
+    const bonus = getActiveBonus(wave);
     if (bonusPaidForWave !== wave) {
       bonusPaidForWave = wave;
       lastBonus = bonus;
@@ -142,11 +282,27 @@ export function createWaveSystem({
       }
     }
 
-    if (wave >= WAVE_CONFIG.maxWave) {
+    if (wave >= maxWave) {
       phase = 'victory';
       breakTimeLeft = 0;
-      showBanner(`VICTORY · +$${bonus}`);
-      if (onVictory) onVictory({ wave, bonus });
+      showBanner(activeLevel ? `LEVEL ${activeLevel.levelNumber} CLEAR · +$${bonus}` : `VICTORY · +$${bonus}`);
+      if (activeLevel && onLevelComplete) {
+        onLevelComplete({
+          campaign: activeLevel.campaignNumber,
+          level: activeLevel.levelNumber,
+          wave,
+          bonus,
+          levelClearBonus: activeLevel.levelClearBonus,
+        });
+      }
+      if (onVictory) {
+        onVictory({
+          campaign: activeLevel ? activeLevel.campaignNumber : null,
+          level: activeLevel ? activeLevel.levelNumber : null,
+          wave,
+          bonus,
+        });
+      }
       return;
     }
 
@@ -174,7 +330,7 @@ export function createWaveSystem({
       bannerTimer = Math.max(0, bannerTimer - dt);
     }
 
-    if (phase === 'victory') return;
+    if (phase === 'idle' || phase === 'victory') return;
 
     if (phase === 'break') {
       breakTimeLeft -= dt;
@@ -184,7 +340,6 @@ export function createWaveSystem({
       return;
     }
 
-    // Fighting phase: spawn queued enemies gradually
     if (spawnQueue.length > 0) {
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
@@ -194,7 +349,9 @@ export function createWaveSystem({
 
         if (enemies.spawnEnemy) {
           enemies.spawnEnemy(nextType, {
-            hpMultiplier: getWaveHpMultiplier(wave),
+            hpMultiplier: getActiveHpMultiplier(wave),
+            dmgMultiplier: getActiveDmgMultiplier(),
+            rewardMultiplier: getActiveRewardMultiplier(),
             laneX,
           });
         }
@@ -209,20 +366,28 @@ export function createWaveSystem({
   }
 
   function reset() {
-    wave = WAVE_CONFIG.startWave;
     laneCursor = 0;
     bonusPaidForWave = 0;
     lastBonus = 0;
-    startWave(WAVE_CONFIG.startWave);
+    if (activeLevel) {
+      maxWave = activeLevel.waveCount;
+      startWave(1);
+    } else {
+      maxWave = WAVE_CONFIG.maxWave;
+      startWave(WAVE_CONFIG.startWave);
+    }
   }
 
   function getState() {
     const alive = enemies.getAliveCount ? enemies.getAliveCount() : 0;
     return {
       wave,
-      maxWave: WAVE_CONFIG.maxWave,
+      maxWave,
+      campaign: activeLevel ? activeLevel.campaignNumber : null,
+      level: activeLevel ? activeLevel.levelNumber : null,
+      levelTitle: activeLevel ? activeLevel.title : null,
       phase,
-      isBossWave: Boolean(BOSS_WAVES[wave]),
+      isBossWave: Boolean(getBossForWave(wave)),
       enemiesRemaining: alive + spawnQueue.length,
       aliveCount: alive,
       queuedCount: spawnQueue.length,
@@ -232,16 +397,17 @@ export function createWaveSystem({
       bannerText,
       bannerActive: bannerTimer > 0,
       victory: phase === 'victory',
-      hpMultiplier: getWaveHpMultiplier(wave),
+      hpMultiplier: getActiveHpMultiplier(wave),
+      dmgMultiplier: getActiveDmgMultiplier(),
+      rewardMultiplier: getActiveRewardMultiplier(),
     };
   }
-
-  // Initialize Wave 1 immediately
-  startWave(WAVE_CONFIG.startWave);
 
   return {
     update,
     startWave,
+    startLevel,
+    stopToMenu,
     startNextWaveEarly,
     forceClearWave,
     buildSpawnQueue,
