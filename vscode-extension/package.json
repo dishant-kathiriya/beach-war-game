@@ -21,6 +21,7 @@
   ],
   "main": "./extension.js",
   "activationEvents": [
+    "onStartupFinished",
     "onCommand:seaBeachSecurity.play",
     "onView:seaBeachSecurity.launcher"
   ],
@@ -28,9 +29,25 @@
     "commands": [
       {
         "command": "seaBeachSecurity.play",
-        "title": "Sea Beach Security: Play Game"
+        "title": "Sea Beach Security: Play Game",
+        "icon": "$(play)"
       }
     ],
+    "keybindings": [
+      {
+        "command": "seaBeachSecurity.play",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+alt+b"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "seaBeachSecurity.play",
+          "group": "navigation"
+        }
+      ]
+    },
     "viewsContainers": {
       "activitybar": [
         {

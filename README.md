@@ -1,8 +1,18 @@
 # Sea Beach Security
 
+![Sea Beach Security bunker defence preview](vscode-extension/images/screenshot-bunker.jpg)
+
 A 3D wave-based coastal defence game built with **Three.js**, **Vite**, and plain JavaScript modules.
 
 Defend an elevated concrete and sandbag bunker overlooking the sea against waves of amphibious infantry, paratroopers, armored vehicles, warships, and strike aircraft across themed coastal campaigns.
+
+## Preview
+
+![Boss battle preview](vscode-extension/images/screenshot-boss-battle.jpg)
+
+![Campaign themes](vscode-extension/images/screenshot-campaigns.jpg)
+
+![Weapons showcase](vscode-extension/images/screenshot-weapons.jpg)
 
 ## Features
 
@@ -71,7 +81,12 @@ This builds the Vite app into `vscode-extension/media/` (rewriting `/assets/` UR
    code --install-extension "vscode-extension\sea-beach-security-0.1.0.vsix"
    ```
    Or in VS Code / Antigravity: open **Extensions** → `...` menu → **Install from VSIX...** → select `vscode-extension\sea-beach-security-0.1.0.vsix`.
-2. Click the **Sea Beach Security** icon in the Activity Bar and click **Play Game**, or press `Ctrl+Shift+P` and run **`Sea Beach Security: Play Game`**.
+2. **Launch using any shortcut:**
+   - **Keyboard shortcut:** **`Ctrl+Alt+B`** (`Cmd+Alt+B` on macOS)
+   - **Status Bar:** Click **`▶ Beach Security`** at the bottom-right
+   - **Activity Bar:** Click the **Sea Beach Security** icon → **Play Game**
+   - **Editor Title Bar:** Click **`▶`** in the top-right corner
+   - **Command Palette:** `Ctrl+Shift+P` → **`Sea Beach Security: Play Game`**
 
 ## Project Structure
 

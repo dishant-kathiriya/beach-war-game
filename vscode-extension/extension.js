@@ -190,7 +190,7 @@ class LauncherViewProvider {
               <h3>Sea Beach Security</h3>
               <p>Defend the bunker across 3D golden-hour coastal waves with articulated armor, ships, and aircraft.</p>
               <button id="play-btn">Play Game</button>
-              <div class="hint">Controls: Mouse aim · LMB fire · R reload · 1–5 guns · E rockets · Q air strike · P pause</div>
+              <div class="hint">Shortcut: <b>Ctrl+Alt+B</b> (Cmd+Alt+B on Mac) · Mouse aim · LMB fire · R reload · 1–5 guns · E rockets · Q air strike · P pause</div>
             </div>
           </div>
           <script>
@@ -218,6 +218,14 @@ function activate(context) {
       new LauncherViewProvider(context),
     ),
   );
+
+  // One-click status bar launcher shortcut
+  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 50);
+  statusBarItem.text = '$(play) Beach Security';
+  statusBarItem.tooltip = 'Open Sea Beach Security (Ctrl+Alt+B / Cmd+Alt+B)';
+  statusBarItem.command = 'seaBeachSecurity.play';
+  statusBarItem.show();
+  context.subscriptions.push(statusBarItem);
 }
 
 function deactivate() {
