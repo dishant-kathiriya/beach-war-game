@@ -1095,6 +1095,7 @@ export function createEnemyManager({
   ocean,
   projectiles,
   modelLib = null,
+  particles = null,
   onBaseDamage,
   onAircraftWarning,
   onTroopShot,
@@ -1116,6 +1117,7 @@ export function createEnemyManager({
   const bombMat = new THREE.MeshBasicMaterial({ color: 0xff9f38 });
   const IMPLEMENTED_TYPES = new Set([
     'rifle_soldier',
+    'paratrooper',
     'speedboat',
     'heavy_gunner',
     'jeep',
@@ -1244,6 +1246,42 @@ export function createEnemyManager({
     return spawnFootUnit('rifle_soldier', dropX, dropZ, opts);
   }
 
+  function createPackModelWrapper(packKey, cfg, enemyId, hitType, { rootName }) {
+    if (!modelLib || !modelLib.isPackReady || !modelLib.isPackReady(packKey)) return null;
+    const inst = modelLib.instantiatePackModel(packKey, { cloneMaterials: true });
+    if (!inst) return null;
+
+    const root = new THREE.Group();
+    root.name = `${rootName}_${enemyId}`;
+    root.add(inst.root);
+
+    const hitbox = makeHitbox(cfg, enemyId, hitType);
+    root.add(hitbox);
+
+    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+    root.add(healthBar.group);
+
+    return {
+      root,
+      hitbox,
+      healthBar,
+      flashMaterials: inst.flashMaterials,
+      turrets: null,
+      rampPivot: null,
+      wheels: null,
+      turretPivot: null,
+      mainRotor: null,
+      tailRotor: null,
+      frontTurretPivot: null,
+      rearTurretPivot: null,
+      radarBar: null,
+      propPivot: null,
+      flame: null,
+      burnerMat: null,
+      isPackModel: true,
+    };
+  }
+
   function spawnVessel(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
     if (typeId === 'speedboat' && !ignoreCap && countByKind('boat') >= STEP3_SPAWN_CONFIG.maxActiveBoats) {
       return null;
@@ -1251,9 +1289,11 @@ export function createEnemyManager({
 
     const cfg = ENEMIES[typeId];
     const id = nextId++;
-    const model = typeId === 'landing_craft'
-      ? createLandingCraftModel(cfg, id)
-      : createSpeedboatModel(cfg, id);
+    const model =
+      createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
+      (typeId === 'landing_craft'
+        ? createLandingCraftModel(cfg, id)
+        : createSpeedboatModel(cfg, id));
 
     const lanes = STEP3_SPAWN_CONFIG.presetLanes;
     const chosenLane = laneX !== null ? laneX : lanes[laneIndex++ % lanes.length];
@@ -1298,9 +1338,11 @@ export function createEnemyManager({
   function spawnGroundVehicle(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
-    const model = typeId === 'tank'
-      ? createTankModel(cfg, id)
-      : createJeepModel(cfg, id);
+    const model =
+      createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
+      (typeId === 'tank'
+        ? createTankModel(cfg, id)
+        : createJeepModel(cfg, id));
 
     const side = laneX !== null && laneX !== 0 ? Math.sign(laneX) : (Math.random() < 0.5 ? -1 : 1);
     const startX = side * cfg.entryX;
@@ -1343,7 +1385,9 @@ export function createEnemyManager({
   function spawnHelicopter({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES.helicopter;
     const id = nextId++;
-    const model = createHelicopterModel(cfg, id);
+    const model =
+      createPackModelWrapper('helicopter', cfg, id, 'enemyBoat', { rootName: 'helicopter' }) ||
+      createHelicopterModel(cfg, id);
     const startX = laneX !== null ? THREE.MathUtils.clamp(laneX, cfg.strafeXMin, cfg.strafeXMax) : randomRange(cfg.strafeXMin, cfg.strafeXMax);
     const targetZ = randomRange(cfg.strafeZMin, cfg.strafeZMax);
     const targetY = randomRange(cfg.hoverYMin, cfg.hoverYMax);
@@ -1382,7 +1426,9 @@ export function createEnemyManager({
   function spawnPatrolWarship({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES.patrol_warship;
     const id = nextId++;
-    const model = createPatrolWarshipModel(cfg, id);
+    const model =
+      createPackModelWrapper('patrol_warship', cfg, id, 'enemyBoat', { rootName: 'patrol_warship' }) ||
+      createPatrolWarshipModel(cfg, id);
     const startX = laneX !== null
       ? THREE.MathUtils.clamp(laneX, cfg.patrolXMin * 0.7, cfg.patrolXMax * 0.7)
       : randomRange(cfg.patrolXMin * 0.6, cfg.patrolXMax * 0.6);
@@ -1437,6 +1483,9 @@ export function createEnemyManager({
         fromWater: true,
       });
     }
+    if (typeId === 'paratrooper') {
+      return spawnParatrooper({ ...multOpts, laneX: opts.laneX });
+    }
     if (typeId === 'speedboat' || typeId === 'landing_craft') {
       return spawnVessel(typeId, { ...opts, ...multOpts, ignoreCap: true });
     }
@@ -1470,12 +1519,144 @@ export function createEnemyManager({
     return null;
   }
 
+  function createParachuteGroup(cfg) {
+    const chute = new THREE.Group();
+    chute.name = 'ParachuteCanopy';
+    chute.position.set(0, 2.0, 0);
+
+    const canopyMainMat = new THREE.MeshStandardMaterial({
+      color: cfg.colors.canopyMain,
+      roughness: 0.85,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const canopyStripeMat = new THREE.MeshStandardMaterial({
+      color: cfg.colors.canopyStripe,
+      roughness: 0.85,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const cordMat = new THREE.MeshBasicMaterial({ color: cfg.colors.cord });
+
+    // Original ribbed dome canopy made from alternating cream & rust-amber segments
+    const panels = 8;
+    const radius = 1.45;
+    for (let i = 0; i < panels; i++) {
+      const segGeo = new THREE.SphereGeometry(
+        radius,
+        4,
+        5,
+        (i / panels) * Math.PI * 2,
+        (Math.PI * 2) / panels,
+        0,
+        Math.PI * 0.48,
+      );
+      const seg = new THREE.Mesh(segGeo, i % 2 === 0 ? canopyMainMat : canopyStripeMat);
+      seg.position.y = 1.05;
+      seg.scale.set(1, 0.72, 1);
+      chute.add(seg);
+    }
+
+    // 4 shroud lines connecting canopy rim down to soldier shoulders
+    const cordGeo = new THREE.CylinderGeometry(0.015, 0.015, 1.85, 4);
+    for (const [cx, cz] of [[-0.55, -0.45], [0.55, -0.45], [-0.55, 0.45], [0.55, 0.45]]) {
+      const cord = new THREE.Mesh(cordGeo, cordMat);
+      cord.position.set(cx, 0.25, cz);
+      cord.rotation.z = cx > 0 ? 0.34 : -0.34;
+      cord.rotation.x = cz > 0 ? -0.28 : 0.28;
+      chute.add(cord);
+    }
+
+    return { chute, mats: [canopyMainMat, canopyStripeMat, cordMat] };
+  }
+
+  function spawnParatrooper({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
+    const cfg = ENEMIES.paratrooper;
+    const id = nextId++;
+
+    let root = new THREE.Group();
+    root.name = `Paratrooper_${id}`;
+    let anim = null;
+    let flashMaterials = [];
+    let leftLegPivot = null;
+    let rightLegPivot = null;
+
+    if (modelLib && modelLib.isEnemySoldierReady()) {
+      const animated = modelLib.instantiateEnemySoldier();
+      if (animated) {
+        root.add(animated.scene);
+        anim = animated;
+        flashMaterials = animated.flashMaterials;
+      }
+    }
+    if (!anim) {
+      const fallback = createSoldierModel(cfg, id);
+      root = fallback.root;
+      flashMaterials = fallback.flashMaterials;
+      leftLegPivot = fallback.leftLegPivot;
+      rightLegPivot = fallback.rightLegPivot;
+    }
+
+    const { chute, mats: chuteMats } = createParachuteGroup(cfg);
+    root.add(chute);
+
+    const dropZ = randomRange(cfg.dropZMin, cfg.dropZMax);
+    const rawX = laneX !== null && laneX !== undefined
+      ? THREE.MathUtils.clamp(laneX + randomRange(-2.2, 2.2), -cfg.dropXLimit, cfg.dropXLimit)
+      : randomRange(-cfg.dropXLimit, cfg.dropXLimit);
+    const startX = clampXToTurretArc(rawX, dropZ, cfg.yawSafetyFactor, cfg.dropXLimit);
+    const targetZ = randomRange(cfg.stopZMin, cfg.stopZMax);
+    const targetX = clampXToTurretArc(startX + randomRange(-2.0, 2.0), targetZ, cfg.yawSafetyFactor, cfg.maxTargetX);
+    const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
+
+    root.position.set(startX, cfg.dropY, dropZ);
+    enemyGroup.add(root);
+
+    // Enlarged mid-air hitbox covering both soldier and canopy so airborne shots feel crisp
+    const hitbox = makeHitbox(cfg, id, 'enemy');
+    root.add(hitbox);
+
+    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+    root.add(healthBar.group);
+
+    const entity = {
+      id,
+      typeId: 'paratrooper',
+      kind: 'soldier',
+      isParatrooper: true,
+      hitType: 'enemy',
+      hp: scaledHp,
+      maxHp: scaledHp,
+      dmgMultiplier,
+      rewardMultiplier,
+      dead: false,
+      rewardPaid: false,
+      state: 'parachuting',
+      stateTimer: 0,
+      walkPhase: Math.random() * Math.PI * 2,
+      swayPhase: Math.random() * Math.PI * 2,
+      wadeWakeTimer: 0.25,
+      fromWater: false,
+      targetX,
+      targetZ,
+      fireCooldown: randomRange(cfg.initialFireDelayMin, cfg.initialFireDelayMax),
+      flashTimer: 0,
+      cfg,
+      model: { root, hitbox, leftLegPivot, rightLegPivot, healthBar, flashMaterials, anim, chute, chuteMats },
+    };
+
+    enemies.set(id, entity);
+    return entity;
+  }
+
   function spawnBossWarship(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
+    // Keep procedural Battleship with its 3 separate destructible turrets; use pack GLB for Armed Warship boss
     const model = typeId === 'battleship'
       ? createBattleshipModel(cfg, id)
-      : createArmedWarshipModel(cfg, id);
+      : (createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
+          createArmedWarshipModel(cfg, id));
 
     model.root.position.set(0, 0, cfg.spawnZ);
     enemyGroup.add(model.root);
@@ -1515,7 +1696,9 @@ export function createEnemyManager({
   function spawnSiegeTank({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.siege_tank;
     const id = nextId++;
-    const model = createSiegeTankModel(cfg, id);
+    const model =
+      createPackModelWrapper('siege_tank', cfg, id, 'enemyBoat', { rootName: 'siege_tank' }) ||
+      createSiegeTankModel(cfg, id);
     const side = Math.random() < 0.5 ? -1 : 1;
     const startX = side * cfg.entryX;
     const startY = Math.max(0, beach.getGroundHeight(startX, cfg.entryZ));
@@ -1553,7 +1736,9 @@ export function createEnemyManager({
   function spawnGunship({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.gunship;
     const id = nextId++;
-    const model = createGunshipModel(cfg, id);
+    const model =
+      createPackModelWrapper('gunship', cfg, id, 'enemyBoat', { rootName: 'gunship' }) ||
+      createGunshipModel(cfg, id);
 
     model.root.position.set(0, cfg.spawnY, cfg.spawnZ);
     enemyGroup.add(model.root);
@@ -1592,7 +1777,9 @@ export function createEnemyManager({
   function spawnDogfighter({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.dogfighter;
     const id = nextId++;
-    const model = createDogfighterModel(cfg, id);
+    const model =
+      createPackModelWrapper('dogfighter', cfg, id, 'enemyBoat', { rootName: 'dogfighter' }) ||
+      createDogfighterModel(cfg, id);
     const orbitAngle = Math.random() * Math.PI * 2;
     const scaledHp = Math.max(1, Math.round(cfg.health * hpMultiplier));
 
@@ -1631,7 +1818,9 @@ export function createEnemyManager({
   function spawnFighterJet({ hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1 } = {}) {
     const cfg = ENEMIES.fighter_jet;
     const id = nextId++;
-    const model = createFighterJetModel(cfg, id);
+    const model =
+      createPackModelWrapper('fighter_jet', cfg, id, 'enemyBoat', { rootName: 'fighter_jet' }) ||
+      createFighterJetModel(cfg, id);
     const direction = Math.random() < 0.5 ? 1 : -1;
     const passY = randomRange(cfg.passYMin, cfg.passYMax);
     const passZ = randomRange(cfg.passZMin, cfg.passZMax);
@@ -1684,6 +1873,9 @@ export function createEnemyManager({
     }
     if (enemy.model.anim && enemy.model.anim.dispose) {
       enemy.model.anim.dispose();
+    }
+    if (enemy.model.chuteMats) {
+      for (const mat of enemy.model.chuteMats) mat.dispose();
     }
     if (enemy.model.burnerMat) {
       enemy.model.burnerMat.dispose();
@@ -1797,7 +1989,23 @@ export function createEnemyManager({
       const burstPos = hitPoint
         ? hitPoint.clone()
         : enemy.model.root.position.clone().add(new THREE.Vector3(0, 1.0, 0));
-      projectiles.spawnSplash(burstPos, new THREE.Vector3(0, 1, 0), enemy.hitType);
+      const isBigKill =
+        enemy.isBoss ||
+        enemy.kind === 'boat' ||
+        enemy.kind === 'landing_craft' ||
+        enemy.kind === 'jeep' ||
+        enemy.kind === 'tank' ||
+        enemy.kind === 'patrol_warship' ||
+        enemy.kind === 'helicopter' ||
+        enemy.kind === 'dogfighter' ||
+        enemy.kind === 'fighter_jet';
+      if (isBigKill && particles && particles.emitBigExplosion) {
+        particles.emitBigExplosion(burstPos, enemy.isBoss ? 2.1 : 1.35, {
+          shake: enemy.isBoss ? 0.34 : 0.14,
+        });
+      } else {
+        projectiles.spawnSplash(burstPos, new THREE.Vector3(0, 1, 0), enemy.hitType);
+      }
       return true;
     }
 
@@ -1841,9 +2049,16 @@ export function createEnemyManager({
 
     if (enemy.dead) {
       enemy.stateTimer += dt;
+      if (enemy.model.chute) {
+        enemy.model.chute.visible = false;
+      }
       const fadeDur = enemy.model.anim ? 1.15 : cfg.deathFadeDuration;
       const t = Math.min(1, enemy.stateTimer / fadeDur);
-      if (!enemy.model.anim) {
+      const groundY = Math.max(0, beach.getGroundHeight(root.position.x, root.position.z));
+      if (root.position.y > groundY + 0.05) {
+        root.position.y = Math.max(groundY, root.position.y - dt * 11.5);
+        root.rotation.z += dt * 3.0;
+      } else if (!enemy.model.anim) {
         root.rotation.x = -t * (Math.PI * 0.48);
         root.position.y -= dt * 0.35;
       } else if (t > 0.7) {
@@ -1852,6 +2067,31 @@ export function createEnemyManager({
       if (t >= 1) {
         removeEnemyMesh(enemy);
         enemies.delete(enemy.id);
+      }
+      return;
+    }
+
+    if (enemy.state === 'parachuting') {
+      enemy.swayPhase += dt * cfg.swaySpeed;
+      root.position.y -= cfg.descentSpeed * dt;
+      root.rotation.z = Math.sin(enemy.swayPhase) * cfg.swayAmp;
+      const groundY = Math.max(0, beach.getGroundHeight(root.position.x, root.position.z));
+      if (root.position.y <= groundY) {
+        root.position.y = groundY;
+        root.rotation.z = 0;
+        enemy.state = 'walking';
+        if (enemy.model.chute) {
+          enemy.model.chute.visible = false;
+        }
+        // Shrink hitbox to normal ground soldier size once landed
+        if (cfg.groundHitboxSize) {
+          enemy.model.hitbox.geometry.dispose();
+          enemy.model.hitbox.geometry = new THREE.BoxGeometry(...cfg.groundHitboxSize);
+          enemy.model.hitbox.position.y = cfg.groundHitboxCenterY;
+        }
+        if (cfg.healthBarGroundOffsetY) {
+          enemy.model.healthBar.group.position.y = cfg.healthBarGroundOffsetY;
+        }
       }
       return;
     }
@@ -2196,7 +2436,11 @@ export function createEnemyManager({
         enemy.nextTurret += 1;
         root.updateMatrixWorld(true);
         const muzzleStart = new THREE.Vector3(0, 0.15, 2.7);
-        activeTurret.localToWorld(muzzleStart);
+        if (activeTurret) {
+          activeTurret.localToWorld(muzzleStart);
+        } else {
+          muzzleStart.set(root.position.x, root.position.y + 3.2, root.position.z);
+        }
 
         const scaledDamage = Math.max(1, Math.round(cfg.attackDamage * (enemy.dmgMultiplier ?? 1)));
         const troopHit = onTroopShot ? onTroopShot(scaledDamage) : null;

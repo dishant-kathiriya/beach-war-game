@@ -69,6 +69,21 @@ export function createParticleSystem({ scene, ocean }) {
   const fireGeo = new THREE.IcosahedronGeometry(0.45, 0);
   const sprayGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
   const debrisGeo = new THREE.BoxGeometry(0.6, 0.35, 0.6);
+  const shockwaveGeo = new THREE.RingGeometry(0.62, 1.0, 28);
+  shockwaveGeo.rotateX(-Math.PI / 2);
+
+  const shockwaves = [];
+  let maxShockwaves = PARTICLE_QUALITY.medium.maxShockwaves;
+  let shakeAmount = 0;
+  const shakeOffset = new THREE.Vector3();
+  const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+
+  const flashLight = new THREE.PointLight(0xffb85c, 0, 28);
+  flashLight.name = 'ExplosionFlashLight';
+  group.add(flashLight);
+  let flashTimer = 0;
 
   const smokeMat = new THREE.MeshBasicMaterial({
     color: PARTICLE_PRESETS.smoke.color,
@@ -111,6 +126,7 @@ export function createParticleSystem({ scene, ocean }) {
 
   function applyQuality(qualityId) {
     activeTier = PARTICLE_QUALITY[qualityId] || PARTICLE_QUALITY.medium;
+    maxShockwaves = activeTier.maxShockwaves ?? 8;
     disposePools();
 
     pools = {
@@ -223,6 +239,57 @@ export function createParticleSystem({ scene, ocean }) {
     }
   }
 
+  function emitShockwave(pos, scale = 1) {
+    if (shockwaves.length >= maxShockwaves) {
+      const old = shockwaves.shift();
+      group.remove(old.mesh);
+      old.mesh.material.dispose();
+    }
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffe0a8,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ring = new THREE.Mesh(shockwaveGeo, mat);
+    ring.position.set(pos.x, pos.y + 0.14, pos.z);
+    ring.scale.setScalar(0.5 * scale);
+    group.add(ring);
+    shockwaves.push({
+      mesh: ring,
+      age: 0,
+      life: 0.42,
+      endScale: 4.8 * scale,
+    });
+  }
+
+  function triggerShake(intensity = 0.18) {
+    if (reducedMotionQuery && reducedMotionQuery.matches) return;
+    shakeAmount = Math.min(0.42, Math.max(shakeAmount, intensity));
+  }
+
+  function emitBigExplosion(pos, scale = 1.4, { shake = 0.2 } = {}) {
+    emitExplosion(pos, scale);
+    emitShockwave(pos, scale);
+    flashLight.position.set(pos.x, pos.y + 1.2, pos.z);
+    flashLight.intensity = 10 * Math.min(1.8, scale);
+    flashTimer = 0.18;
+    if (shake > 0) triggerShake(shake);
+  }
+
+  function getShakeOffset() {
+    if (shakeAmount <= 0.002 || (reducedMotionQuery && reducedMotionQuery.matches)) {
+      return shakeOffset.set(0, 0, 0);
+    }
+    return shakeOffset.set(
+      (Math.random() - 0.5) * 2 * shakeAmount,
+      (Math.random() - 0.5) * 1.4 * shakeAmount,
+      0,
+    );
+  }
+
   function updatePool(pool, cfg, dt, isBuoyant) {
     let dirty = false;
     const items = pool.items;
@@ -274,11 +341,47 @@ export function createParticleSystem({ scene, ocean }) {
     updatePool(pools.fire, PARTICLE_PRESETS.fire, dt, true);
     updatePool(pools.spray, PARTICLE_PRESETS.spray, dt, false);
     updatePool(pools.debris, PARTICLE_PRESETS.debris, dt, false);
+
+    for (let i = shockwaves.length - 1; i >= 0; i--) {
+      const sw = shockwaves[i];
+      sw.age += dt;
+      if (sw.age >= sw.life) {
+        group.remove(sw.mesh);
+        sw.mesh.material.dispose();
+        shockwaves.splice(i, 1);
+        continue;
+      }
+      const t = sw.age / sw.life;
+      const ease = 1 - (1 - t) * (1 - t);
+      sw.mesh.scale.setScalar(0.5 + ease * sw.endScale);
+      sw.mesh.material.opacity = 0.72 * (1 - t);
+    }
+
+    if (flashTimer > 0) {
+      flashTimer -= dt;
+      if (flashTimer <= 0) {
+        flashLight.intensity = 0;
+      } else {
+        flashLight.intensity *= Math.max(0, 1 - dt * 11);
+      }
+    }
+
+    if (shakeAmount > 0) {
+      shakeAmount = Math.max(0, shakeAmount - dt * 1.45);
+    }
   }
 
   function reset() {
     if (!pools) return;
     for (const p of Object.values(pools)) p.clear();
+    for (const sw of shockwaves) {
+      group.remove(sw.mesh);
+      sw.mesh.material.dispose();
+    }
+    shockwaves.length = 0;
+    flashTimer = 0;
+    flashLight.intensity = 0;
+    shakeAmount = 0;
   }
 
   function getCaps() {
@@ -296,6 +399,7 @@ export function createParticleSystem({ scene, ocean }) {
     fireGeo.dispose();
     sprayGeo.dispose();
     debrisGeo.dispose();
+    shockwaveGeo.dispose();
     smokeMat.dispose();
     fireMat.dispose();
     sprayMat.dispose();
@@ -310,6 +414,10 @@ export function createParticleSystem({ scene, ocean }) {
     emitSmokePuff,
     emitWaterSpray,
     emitExplosion,
+    emitBigExplosion,
+    emitShockwave,
+    triggerShake,
+    getShakeOffset,
     applyQuality,
     update,
     reset,

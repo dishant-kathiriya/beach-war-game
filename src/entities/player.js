@@ -325,6 +325,48 @@ export function createPlayerTurret() {
   muzzleAnchor.position.set(0, tCfg.mountY + 0.02, tCfg.muzzleZ);
   recoilGroup.add(muzzleAnchor);
 
+  // Dedicated container for optional pack GLB weapon overlays (LMG / Heavy MG / Minigun / Autocannon)
+  const packWeaponMount = new THREE.Group();
+  packWeaponMount.name = 'PackWeaponMount';
+  packWeaponMount.visible = false;
+  recoilGroup.add(packWeaponMount);
+
+  const mountedPackWeapons = new Map();
+  let activeVisualWeaponId = 'twin_mg';
+
+  function setWeaponVisual(weaponId, modelLib) {
+    activeVisualWeaponId = weaponId;
+    const isTwin = weaponId === 'twin_mg' || !modelLib;
+    const packKey = `weapon_${weaponId}`;
+
+    // Always keep our upgraded procedural twin .50 cal turret for Twin MG (or fallback!)
+    let showPack = false;
+    if (!isTwin && modelLib && modelLib.isPackReady && modelLib.isPackReady(packKey)) {
+      if (!mountedPackWeapons.has(weaponId)) {
+        const inst = modelLib.instantiatePackModel(packKey, { cloneMaterials: true });
+        if (inst) {
+          inst.root.visible = false;
+          packWeaponMount.add(inst.root);
+          mountedPackWeapons.set(weaponId, inst.root);
+        }
+      }
+      for (const [id, mesh] of mountedPackWeapons.entries()) {
+        mesh.visible = id === weaponId;
+      }
+      showPack = mountedPackWeapons.has(weaponId);
+    } else {
+      for (const mesh of mountedPackWeapons.values()) mesh.visible = false;
+    }
+
+    packWeaponMount.visible = showPack;
+    for (const unit of gunUnits) {
+      unit.visible = !showPack;
+    }
+    sightStem.visible = !showPack;
+    sightRing.visible = !showPack;
+    sightDot.visible = !showPack;
+  }
+
   function applyPBR(textureLib) {
     if (!textureLib) return;
     const metalSet = textureLib.getSet('metal');
@@ -359,6 +401,8 @@ export function createPlayerTurret() {
     muzzleAnchor,
     muzzleAnchors,
     gunUnits,
+    setWeaponVisual,
+    getActiveVisualWeaponId: () => activeVisualWeaponId,
     applyPBR,
     heatedParts,
     skinTargets: {

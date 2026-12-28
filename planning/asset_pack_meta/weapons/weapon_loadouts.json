@@ -1,0 +1,47 @@
+{
+  "default": "light_machine_gun",
+  "player_selectable": [
+    {
+      "id": "light_machine_gun",
+      "label": "LMG",
+      "role": "balanced",
+      "mount": "player_turret"
+    },
+    {
+      "id": "heavy_machine_gun",
+      "label": "Heavy MG",
+      "role": "high_damage",
+      "mount": "player_turret"
+    },
+    {
+      "id": "minigun",
+      "label": "Minigun",
+      "role": "high_rate",
+      "mount": "player_turret"
+    },
+    {
+      "id": "autocannon",
+      "label": "Autocannon",
+      "role": "anti_vehicle",
+      "mount": "player_turret"
+    },
+    {
+      "id": "twin_machine_gun",
+      "label": "Twin MG",
+      "role": "dual_barrel",
+      "mount": "player_turret"
+    },
+    {
+      "id": "automatic_grenade_launcher",
+      "label": "Auto Grenade Launcher",
+      "role": "area_effect",
+      "mount": "player_turret"
+    }
+  ],
+  "rules": [
+    "Show selectable gun cards in the in-game loadout/shop side panel.",
+    "Selection changes the visual model and existing weapon configuration only when owned/unlocked.",
+    "Preserve current damage, fire rate, ammo, heat, reload and economy values unless explicitly configured in src/data/weapons.js.",
+    "Do not make the grenade launcher fire real-world explosive instructions; this is a fictional game weapon."
+  ]
+}

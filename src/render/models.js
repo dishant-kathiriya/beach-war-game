@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { MODEL_CONFIG } from '../data/models.js';
+import { MODEL_CONFIG, PACK_MODELS } from '../data/models.js';
 
 function findClip(animations, candidates) {
   if (!animations || animations.length === 0) return null;
@@ -12,38 +12,33 @@ function findClip(animations, candidates) {
   return animations[0];
 }
 
-function measureCharacterScaleAndOffset(scene, targetHeight) {
-  scene.updateMatrixWorld(true);
+function measureObjectBounds(root) {
+  root.updateMatrixWorld(true);
   const box = new THREE.Box3();
   const temp = new THREE.Box3();
-  let foundMesh = false;
+  let found = false;
 
-  scene.traverse((obj) => {
+  root.traverse((obj) => {
     if (!obj.isMesh || !obj.visible) return;
     if (obj.geometry) {
       obj.geometry.computeBoundingBox();
       if (obj.geometry.boundingBox) {
         temp.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
         box.union(temp);
-        foundMesh = true;
+        found = true;
       }
     }
   });
 
-  if (!foundMesh || box.isEmpty()) {
-    return { scale: 1, offsetY: 0 };
-  }
-
-  const rawHeight = Math.max(0.01, box.max.y - box.min.y);
-  const scale = targetHeight / rawHeight;
-  const offsetY = -box.min.y * scale;
-  return { scale, offsetY };
+  return found && !box.isEmpty() ? box : null;
 }
 
 export function createModelLibrary({ qualityId = 'medium' } = {}) {
   const loader = new GLTFLoader();
   const cache = new Map();
+  const packResolved = new Map();
   let activeQualityId = qualityId;
+  let onPackReadyCallbacks = [];
 
   function applyQualityToClone(root) {
     const isLow = activeQualityId === 'low';
@@ -56,7 +51,7 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
           if (mat.isMeshStandardMaterial) {
-            mat.envMapIntensity = isLow ? 0.15 : (isHigh ? 0.65 : 0.42);
+            mat.envMapIntensity = isLow ? 0.15 : (isHigh ? 0.58 : 0.38);
             mat.needsUpdate = true;
           }
         }
@@ -64,68 +59,55 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
     });
   }
 
-  function loadEnemySoldier() {
-    const cfg = MODEL_CONFIG.enemySoldier;
-    if (cache.has('enemySoldier')) {
-      return cache.get('enemySoldier');
-    }
-
+  function loadRiggedCharacter(cacheKey, cfg) {
+    if (cache.has(cacheKey)) return cache.get(cacheKey);
     const promise = new Promise((resolve) => {
       loader.load(
         cfg.url,
         (gltf) => {
-          // Hide all bundled weapons except the rifleman AK before measuring height
-          const weaponSet = new Set(cfg.weaponNodeNames);
+          const weaponSet = new Set(cfg.weaponNodeNames || []);
+          const defaultWeapon = cfg.activeWeaponNode || 'AK';
           gltf.scene.traverse((obj) => {
             if (weaponSet.has(obj.name)) {
-              obj.visible = obj.name === cfg.activeWeaponNode;
+              obj.visible = obj.name === defaultWeapon;
             }
           });
+          const box = measureObjectBounds(gltf.scene);
+          const rawHeight = box ? Math.max(0.01, box.max.y - box.min.y) : 1;
+          const scale = cfg.targetHeight / rawHeight;
+          const offsetY = box ? -box.min.y * scale : 0;
 
-          const { scale, offsetY } = measureCharacterScaleAndOffset(gltf.scene, cfg.targetHeight);
-          const entry = {
-            gltf,
-            scale,
-            offsetY,
-            clips: {
-              walk: findClip(gltf.animations, cfg.clips.walk),
-              shoot: findClip(gltf.animations, cfg.clips.shoot),
-              hit: findClip(gltf.animations, cfg.clips.hit),
-              death: findClip(gltf.animations, cfg.clips.death),
-              idle: findClip(gltf.animations, cfg.clips.idle),
-            },
-          };
-          entry.ready = true;
-          cache.set('enemySoldierResolved', entry);
+          const clips = {};
+          for (const [key, list] of Object.entries(cfg.clips)) {
+            clips[key] = findClip(gltf.animations, list);
+          }
+
+          const entry = { gltf, scale, offsetY, clips, cfg };
+          cache.set(`${cacheKey}Resolved`, entry);
           resolve(entry);
         },
         undefined,
-        () => {
-          // Graceful fallback to procedural soldier if missing or failed
-          resolve(null);
-        },
+        () => resolve(null),
       );
     });
-
-    cache.set('enemySoldier', promise);
+    cache.set(cacheKey, promise);
     return promise;
   }
 
-  function instantiateEnemySoldier() {
-    const entry = cache.get('enemySoldierResolved');
+  function instantiateRiggedCharacter(cacheKey, activeWeaponNode = null, initialClip = 'walk') {
+    const entry = cache.get(`${cacheKey}Resolved`);
     if (!entry) return null;
-
-    const cfg = MODEL_CONFIG.enemySoldier;
+    const { cfg } = entry;
     const clonedScene = cloneSkeleton(entry.gltf.scene);
 
-    // Keep only the active weapon visible on each clone & clone materials only for hit-flash safety
-    const weaponSet = new Set(cfg.weaponNodeNames);
+    const weaponSet = new Set(cfg.weaponNodeNames || []);
     const flashMaterials = [];
     const seenMat = new Map();
+    const targetWeapon = activeWeaponNode !== null ? activeWeaponNode : cfg.activeWeaponNode;
 
     clonedScene.traverse((obj) => {
       if (weaponSet.has(obj.name)) {
-        obj.visible = obj.name === cfg.activeWeaponNode;
+        obj.visible = targetWeapon ? obj.name === targetWeapon : false;
       }
       if (obj.isMesh && obj.material) {
         if (Array.isArray(obj.material)) {
@@ -150,7 +132,7 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
 
     clonedScene.scale.setScalar(entry.scale);
     clonedScene.position.y = entry.offsetY;
-    clonedScene.rotation.y = cfg.rotationY;
+    clonedScene.rotation.y = cfg.rotationY || 0;
     applyQualityToClone(clonedScene);
 
     const mixer = new THREE.AnimationMixer(clonedScene);
@@ -161,14 +143,14 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
       if (key === 'death') {
         action.loop = THREE.LoopOnce;
         action.clampWhenFinished = true;
-        action.timeScale = cfg.deathTimeScale;
+        action.timeScale = cfg.deathTimeScale || 1.2;
       } else if (key === 'hit') {
         action.loop = THREE.LoopOnce;
         action.clampWhenFinished = false;
       } else if (key === 'walk') {
-        action.timeScale = cfg.walkTimeScale;
+        action.timeScale = cfg.walkTimeScale || 1.0;
       } else if (key === 'shoot') {
-        action.timeScale = cfg.shootTimeScale;
+        action.timeScale = cfg.shootTimeScale || 1.0;
       }
       actions[key] = action;
     }
@@ -180,20 +162,19 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
       const next = actions[stateKey] || actions.idle || actions.walk;
       if (!next) return;
       if (!force && currentState === stateKey) return;
-
       if (currentAction && currentAction !== next) {
-        currentAction.fadeOut(cfg.fadeDuration);
+        currentAction.fadeOut(cfg.fadeDuration || 0.16);
       }
-      next.reset().fadeIn(cfg.fadeDuration).play();
+      next.reset().fadeIn(cfg.fadeDuration || 0.16).play();
       currentAction = next;
       currentState = stateKey;
     }
 
-    // Start immediately in walking pose
-    if (actions.walk) {
-      actions.walk.play();
-      currentAction = actions.walk;
-      currentState = 'walk';
+    const startAction = actions[initialClip] || actions.idle || actions.walk;
+    if (startAction) {
+      startAction.play();
+      currentAction = startAction;
+      currentState = initialClip;
     }
 
     return {
@@ -208,23 +189,151 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
     };
   }
 
-  function setQuality(nextQualityId) {
-    activeQualityId = nextQualityId;
+  function loadPackModel(key) {
+    const spec = PACK_MODELS[key];
+    if (!spec) return Promise.resolve(null);
+    if (cache.has(`pack_${key}`)) return cache.get(`pack_${key}`);
+
+    const promise = new Promise((resolve) => {
+      loader.load(
+        spec.url,
+        (gltf) => {
+          const wrapper = new THREE.Group();
+          gltf.scene.rotation.order = 'YXZ';
+          gltf.scene.rotation.x = spec.rotX ?? 0;
+          gltf.scene.rotation.y = spec.rotY ?? 0;
+          wrapper.add(gltf.scene);
+
+          const rawBox = measureObjectBounds(wrapper);
+          let scale = 1;
+          let offsetY = 0;
+          let offsetZ = 0;
+          if (rawBox) {
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            rawBox.getSize(size);
+            rawBox.getCenter(center);
+            const longest = Math.max(size.z, size.x, 0.01);
+            scale = spec.targetLength / longest;
+            if (spec.groundAlign) {
+              offsetY = -rawBox.min.y * scale;
+            } else {
+              offsetY = -center.y * scale;
+            }
+            offsetZ = -center.z * scale;
+          }
+
+          const entry = { scene: wrapper, scale, offsetY, offsetZ, spec };
+          packResolved.set(key, entry);
+          resolve(entry);
+        },
+        undefined,
+        () => resolve(null),
+      );
+    });
+
+    cache.set(`pack_${key}`, promise);
+    return promise;
+  }
+
+  function instantiatePackModel(key, { cloneMaterials = true } = {}) {
+    const entry = packResolved.get(key);
+    if (!entry) return null;
+
+    const root = new THREE.Group();
+    const cloned = entry.scene.clone(true);
+    cloned.scale.setScalar(entry.scale);
+    cloned.position.set(
+      0,
+      entry.offsetY + (entry.spec.offsetY || 0),
+      entry.offsetZ + (entry.spec.offsetZ || 0),
+    );
+    root.add(cloned);
+
+    const flashMaterials = [];
+    if (cloneMaterials) {
+      const seen = new Map();
+      cloned.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mapMat = (m) => {
+          if (!seen.has(m)) {
+            const copy = m.clone();
+            seen.set(m, copy);
+            flashMaterials.push(copy);
+          }
+          return seen.get(m);
+        };
+        obj.material = Array.isArray(obj.material)
+          ? obj.material.map(mapMat)
+          : mapMat(obj.material);
+      });
+    }
+
+    applyQualityToClone(cloned);
+    return { root, flashMaterials };
+  }
+
+  function isPackReady(key) {
+    return packResolved.has(key);
+  }
+
+  function loadEnemySoldier() {
+    return loadRiggedCharacter('enemySoldier', MODEL_CONFIG.enemySoldier);
+  }
+
+  function loadAlliedSoldier() {
+    return loadRiggedCharacter('alliedSoldier', MODEL_CONFIG.alliedSoldier);
+  }
+
+  function instantiateEnemySoldier() {
+    return instantiateRiggedCharacter('enemySoldier', MODEL_CONFIG.enemySoldier.activeWeaponNode, 'walk');
+  }
+
+  function instantiateAlliedSoldier(troopTypeId = 'rifleman') {
+    const weapon = MODEL_CONFIG.alliedSoldier.weaponByTroop[troopTypeId] ?? 'AK';
+    return instantiateRiggedCharacter('alliedSoldier', weapon, 'idle');
   }
 
   function isEnemySoldierReady() {
     return cache.has('enemySoldierResolved');
   }
 
+  function isAlliedSoldierReady() {
+    return cache.has('alliedSoldierResolved');
+  }
+
+  function setQuality(nextQualityId) {
+    activeQualityId = nextQualityId;
+  }
+
+  function onPackReady(cb) {
+    onPackReadyCallbacks.push(cb);
+  }
+
   function preloadAll() {
-    return Promise.all([loadEnemySoldier()]);
+    const tasks = [
+      loadEnemySoldier(),
+      loadAlliedSoldier(),
+      ...Object.keys(PACK_MODELS).map((k) => loadPackModel(k)),
+    ];
+    return Promise.all(tasks).then((res) => {
+      for (const cb of onPackReadyCallbacks) cb();
+      onPackReadyCallbacks = [];
+      return res;
+    });
   }
 
   return {
     preloadAll,
+    onPackReady,
     loadEnemySoldier,
+    loadAlliedSoldier,
     instantiateEnemySoldier,
+    instantiateAlliedSoldier,
+    instantiatePackModel,
     isEnemySoldierReady,
+    isAlliedSoldierReady,
+    isPackReady,
     setQuality,
   };
 }

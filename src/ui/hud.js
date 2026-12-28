@@ -9,6 +9,7 @@ export function createHud({
   onReturnToLevels,
   onOpenUpgrades,
   onStartEarly,
+  onRocketClick,
   onAirStrikeClick,
   onQualityChange,
   initialQuality = 'medium',
@@ -81,14 +82,25 @@ export function createHud({
       <div class="ch-status" id="hud-ch-status"></div>
     </div>
 
-    <button type="button" class="airstrike-btn" id="hud-airstrike-btn">
-      <div class="airstrike-progress" id="hud-airstrike-progress"></div>
-      <img src="/assets/icons/airstrike.svg" alt="" class="airstrike-icon" />
-      <div class="airstrike-meta">
-        <span class="airstrike-title">AIR STRIKE <span class="airstrike-key">Q</span></span>
-        <span class="airstrike-sub" id="hud-airstrike-sub">$900</span>
-      </div>
-    </button>
+    <div class="bottom-left-actions">
+      <button type="button" class="airstrike-btn rocket-btn" id="hud-rocket-btn">
+        <div class="airstrike-progress rocket-progress" id="hud-rocket-progress"></div>
+        <img src="/assets/icons/rocket.svg" alt="" class="airstrike-icon" />
+        <div class="airstrike-meta">
+          <span class="airstrike-title">ROCKETS <span class="airstrike-key">E</span></span>
+          <span class="airstrike-sub" id="hud-rocket-sub">Ready</span>
+        </div>
+      </button>
+
+      <button type="button" class="airstrike-btn" id="hud-airstrike-btn">
+        <div class="airstrike-progress" id="hud-airstrike-progress"></div>
+        <img src="/assets/icons/airstrike.svg" alt="" class="airstrike-icon" />
+        <div class="airstrike-meta">
+          <span class="airstrike-title">AIR STRIKE <span class="airstrike-key">Q</span></span>
+          <span class="airstrike-sub" id="hud-airstrike-sub">$900</span>
+        </div>
+      </button>
+    </div>
 
     <div class="weapon-panel" id="hud-weapon-panel">
       <div class="weapon-header">
@@ -212,9 +224,23 @@ export function createHud({
   const victoryUpgBtn = root.querySelector('#hud-victory-upg-btn');
   const victoryRestartBtn = root.querySelector('#hud-victory-restart-btn');
   const victoryMapBtn = root.querySelector('#hud-victory-map-btn');
+  const rocketBtn = root.querySelector('#hud-rocket-btn');
+  const rocketSub = root.querySelector('#hud-rocket-sub');
+  const rocketProgress = root.querySelector('#hud-rocket-progress');
   const airStrikeBtn = root.querySelector('#hud-airstrike-btn');
   const airStrikeSub = root.querySelector('#hud-airstrike-sub');
   const airStrikeProgress = root.querySelector('#hud-airstrike-progress');
+
+  if (onRocketClick) {
+    rocketBtn.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+    });
+    rocketBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      onRocketClick();
+    });
+  }
 
   if (onAirStrikeClick) {
     airStrikeBtn.addEventListener('pointerdown', (event) => {
@@ -339,7 +365,7 @@ export function createHud({
     }
   }
 
-  function update(state, baseState, economyState, waveState, warningState, bossState, airStrikeState, levelMeta) {
+  function update(state, baseState, economyState, waveState, warningState, bossState, airStrikeState, levelMeta, rocketState) {
     const isGameOver = Boolean(baseState && baseState.gameOver);
     const isVictory = Boolean(waveState && waveState.victory);
     const isBreak = Boolean(waveState && waveState.phase === 'break' && !isGameOver && !isVictory);
@@ -468,6 +494,25 @@ export function createHud({
     ammoValue.textContent = state.reloading ? 'RLD' : `${state.ammo}/${state.maxAmmo}`;
 
     reloadIcon.classList.toggle('is-spinning', state.reloading);
+
+    if (rocketState) {
+      const showBtn = !isGameOver && !isVictory && !isBreak;
+      rocketBtn.hidden = !showBtn;
+      if (showBtn) {
+        const onCd = rocketState.cooldownTimer > 0;
+        rocketBtn.classList.toggle('is-cooldown', onCd);
+        rocketBtn.disabled = onCd;
+        if (onCd) {
+          const secs = Math.ceil(rocketState.cooldownTimer);
+          const pct = Math.min(100, (rocketState.cooldownTimer / rocketState.cooldownDuration) * 100);
+          rocketSub.textContent = `Cooldown ${secs}s`;
+          rocketProgress.style.width = `${pct.toFixed(1)}%`;
+        } else {
+          rocketSub.textContent = `Ready · ×${rocketState.salvoCount}`;
+          rocketProgress.style.width = '0%';
+        }
+      }
+    }
 
     if (airStrikeState) {
       const showBtn = !isGameOver && !isVictory && !isBreak;

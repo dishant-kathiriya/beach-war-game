@@ -1,0 +1,16 @@
+{
+  "character": "rifleman",
+  "required_clips": [
+    "idle",
+    "walk",
+    "run",
+    "aim",
+    "shoot",
+    "reload",
+    "hit",
+    "death"
+  ],
+  "implementation": "Use a rigged GLB with named bones and animation clips. Load once with GLTFLoader; clone skinned instances using SkeletonUtils.clone; use AnimationMixer per enemy.",
+  "current_status": "The included Batch 1 rifleman GLB is a static blockout, not rigged. This spec does not falsely label it animated.",
+  "fallback": "Keep current procedural/static soldier renderer and invisible gameplay hitbox until a rigged model is installed."
+}

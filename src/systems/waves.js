@@ -107,6 +107,7 @@ export function createWaveSystem({
       if (!enemies.canSpawn || !enemies.canSpawn(typeId)) return false;
       if (typeId === 'speedboat' && waveNumber < levelData.firstBoatWave) return false;
       if (typeId === 'heavy_gunner' && waveNumber < (levelData.heavyFromWave ?? 1)) return false;
+      if (typeId === 'paratrooper' && waveNumber < (levelData.paratrooperFromWave ?? 2)) return false;
       if (typeId === 'jeep' && waveNumber < (levelData.jeepFromWave ?? 1)) return false;
       return Boolean(WAVE_ENEMY_COSTS[typeId]);
     });
@@ -127,10 +128,14 @@ export function createWaveSystem({
       remaining -= boatEntry.cost;
     }
 
-    // Guarantee one heavy gunner or jeep on its intro wave for variety
-    for (const typeId of ['heavy_gunner', 'jeep']) {
+    // Guarantee one heavy gunner, paratrooper, or jeep on its intro wave for variety
+    for (const typeId of ['heavy_gunner', 'paratrooper', 'jeep']) {
       const entry = available.find((item) => item.typeId === typeId);
-      const introWave = typeId === 'heavy_gunner' ? (levelData.heavyFromWave ?? 1) : (levelData.jeepFromWave ?? 1);
+      const introWave = typeId === 'heavy_gunner'
+        ? (levelData.heavyFromWave ?? 1)
+        : typeId === 'paratrooper'
+          ? (levelData.paratrooperFromWave ?? 2)
+          : (levelData.jeepFromWave ?? 1);
       if (entry && waveNumber === introWave && remaining >= entry.cost) {
         queue.push(typeId);
         remaining -= entry.cost;

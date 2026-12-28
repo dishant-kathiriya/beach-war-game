@@ -18,6 +18,6 @@
 - [x] Step 16A: Campaigns (Levels 1–3), main menu, level map, and saving (step-16.md)
 - [x] Step 16A-Art: Art upgrade — animated soldier .glb and twin machine guns (step-16a-art.md)
 - [x] Step 16B: Gun upgrade screen and upgrades to level 10 (step-16.md)
-- [ ] Step 17: Twin guns, rockets, paratroopers, and explosions (step-17.md)
+- [x] Step 17: Twin guns, rockets, paratroopers, and explosions (step-17.md)
 - [x] Step 18: Camera effects (step-18.md)
 - [ ] Step 19: Sound and finish (step-19.md)

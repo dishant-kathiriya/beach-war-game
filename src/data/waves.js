@@ -21,6 +21,7 @@ export const WAVE_CONFIG = {
 export const WAVE_ENEMY_COSTS = {
   rifle_soldier: { firstWave: 1, cost: 20 },
   speedboat: { firstWave: 2, cost: 75 },
+  paratrooper: { firstWave: 3, cost: 45 },
   heavy_gunner: { firstWave: 4, cost: 55 },
   jeep: { firstWave: 5, cost: 90 },
   landing_craft: { firstWave: 7, cost: 160 },

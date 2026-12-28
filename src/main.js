@@ -5,7 +5,7 @@ import { isPlayableSlice } from './data/campaigns.js';
 import { BASE_CONFIG, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
 import { QUALITY_PRESETS } from './data/quality.js';
-import { SKINS, WEAPONS } from './data/weapons.js';
+import { SKINS, WEAPONS, WEAPON_ORDER } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
 import { createBeach } from './world/beach.js';
@@ -26,10 +26,12 @@ import { createLoadoutSystem } from './systems/loadout.js';
 import { createSaveSystem } from './systems/save.js';
 import { createWaveSystem } from './systems/waves.js';
 import { createAirStrikeSystem } from './systems/airstrike.js';
+import { createRocketSystem } from './systems/rockets.js';
 import { createHud } from './ui/hud.js';
 import { createMenusUI } from './ui/menus.js';
 import { createShopUI } from './ui/shop.js';
 import { createUpgradeScreen } from './ui/upgradeScreen.js';
+import { createWeaponPanel } from './ui/weaponPanel.js';
 
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
@@ -63,8 +65,17 @@ function init() {
     cCfg.near,
     cCfg.far,
   );
-  camera.position.set(...cCfg.position);
+  const baseCameraPos = new THREE.Vector3(...cCfg.position);
+  camera.position.copy(baseCameraPos);
   camera.lookAt(...cCfg.lookAt);
+
+  const lastPointerNDC = new THREE.Vector2(0, 0);
+  window.addEventListener('pointermove', (event) => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+    lastPointerNDC.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    lastPointerNDC.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  });
 
   const sky = createSky();
   scene.add(sky.mesh);
@@ -86,6 +97,9 @@ function init() {
   const particles = createParticleSystem({ scene, ocean });
   const modelLib = createModelLibrary({ qualityId: currentQualityId });
   const postprocessing = createPostProcessing(renderer, scene, camera, currentQualityId);
+  modelLib.onPackReady(() => {
+    if (loadout) turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
+  });
   modelLib.preloadAll();
   beach.applyPBR(textureLib);
   turret.applyPBR(textureLib);
@@ -103,6 +117,7 @@ function init() {
   let hud = null;
   let menus = null;
   let upgradeScreen = null;
+  let weaponPanel = null;
   let upgradeReturnScreen = 'main_menu';
   let projectiles = null;
 
@@ -207,6 +222,7 @@ function init() {
     ocean,
     projectiles,
     modelLib,
+    particles,
     onBaseDamage,
     onAircraftWarning,
     onTroopShot(damage) {
@@ -223,7 +239,7 @@ function init() {
     },
   });
 
-  troops = createTroopManager({ scene, enemies, projectiles });
+  troops = createTroopManager({ scene, enemies, projectiles, modelLib });
 
   const combat = createCombatSystem({
     camera,
@@ -247,6 +263,16 @@ function init() {
     enemies,
     economy,
     projectiles,
+    particles,
+  });
+
+  const rockets = createRocketSystem({
+    scene,
+    camera,
+    turret,
+    beach,
+    ocean,
+    enemies,
     particles,
   });
 
@@ -277,6 +303,7 @@ function init() {
     if (!weapon || loadout.ownsWeapon(weaponId)) return false;
     if (!economy.spend(weapon.price)) return false;
     loadout.unlockWeapon(weaponId);
+    turret.setWeaponVisual(weaponId, modelLib);
     combat.syncWeapon({ refillAmmo: true });
     persistProgress();
     return true;
@@ -284,9 +311,16 @@ function init() {
 
   function equipWeapon(weaponId) {
     if (!loadout.equipWeapon(weaponId)) return false;
+    turret.setWeaponVisual(weaponId, modelLib);
     combat.syncWeapon({ refillAmmo: true });
     persistProgress();
     return true;
+  }
+
+  function switchWeaponLive(weaponId) {
+    if (!loadout.ownsWeapon(weaponId)) return false;
+    if (loadout.getState().equippedWeaponId === weaponId) return false;
+    return equipWeapon(weaponId);
   }
 
   function buyUpgrade(weaponId, upgradeKey) {
@@ -368,6 +402,8 @@ function init() {
     projectiles.reset();
     particles.reset();
     airstrike.reset();
+    rockets.reset();
+    camera.position.copy(baseCameraPos);
     combat.reset();
     shop.reset();
     if (hud) hud.clearPopups();
@@ -412,6 +448,8 @@ function init() {
     waves.stopToMenu();
     combat.setEnabled(false);
     hydrateFromSave(clean);
+    turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
+    if (weaponPanel) weaponPanel.reset();
     if (menus) menus.refresh();
   }
 
@@ -422,12 +460,25 @@ function init() {
     airstrike.toggleTargeting();
   }
 
+  function launchRocketSalvo() {
+    if (inMenu) return;
+    const waveState = waves.getState();
+    if (baseState.gameOver || waveState.victory || waveState.phase !== 'fighting') return;
+    rockets.launch(lastPointerNDC);
+  }
+
   window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
     if (event.code === 'KeyQ') {
       toggleAirStrikeTargeting();
+    } else if (event.code === 'KeyE') {
+      launchRocketSalvo();
     } else if (event.code === 'Escape') {
       airstrike.cancelTargeting();
+    } else if (!inMenu && /^Digit[1-5]$/.test(event.code)) {
+      const idx = Number(event.code.replace('Digit', '')) - 1;
+      const wId = WEAPON_ORDER[idx];
+      if (wId) switchWeaponLive(wId);
     }
   });
 
@@ -459,6 +510,7 @@ function init() {
       openUpgrades('levels');
     },
     onStartEarly: startNextWave,
+    onRocketClick: launchRocketSalvo,
     onAirStrikeClick: toggleAirStrikeTargeting,
     onQualityChange: (id) => setQuality(id, { persist: true }),
     initialQuality: currentQualityId,
@@ -482,6 +534,11 @@ function init() {
     onEquipSkin: equipSkin,
     onBack: closeUpgrades,
   });
+
+  weaponPanel = createWeaponPanel({
+    onSelectWeapon: switchWeaponLive,
+  });
+  turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
 
   // Dev-only test keys, FPS counter & separate test-save badge (stripped from production builds)
   let devFpsEl = null;
@@ -511,6 +568,8 @@ function init() {
       waves.stopToMenu();
       combat.setEnabled(false);
       hydrateFromSave(realData);
+      turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
+      if (weaponPanel) weaponPanel.reset();
       menus.setScreen('main_menu');
     });
     document.body.appendChild(devSaveBadge);
@@ -597,6 +656,7 @@ function init() {
         camera,
       });
       airstrike.update(dt, elapsed);
+      rockets.update(dt);
 
       document.body.classList.toggle('is-break', isBreak);
       document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
@@ -619,6 +679,7 @@ function init() {
         {
           hasNextPlayable: isPlayableSlice(activeCampaign, nextLvl),
         },
+        rockets.getState(),
       );
       shop.update({
         waveState,
@@ -627,6 +688,10 @@ function init() {
         loadout,
         troopState: troops.getState(),
         visible: isBreak,
+      });
+      weaponPanel.update({
+        loadoutState: loadout.getState(),
+        visible: !baseState.gameOver && !waveState.victory && !isBreak,
       });
     } else {
       combat.setEnabled(false);
@@ -638,9 +703,13 @@ function init() {
         troopState: troops.getState(),
         visible: false,
       });
+      weaponPanel.update({ loadoutState: loadout.getState(), visible: false });
     }
 
+    const shake = particles.getShakeOffset();
+    camera.position.copy(baseCameraPos).add(shake);
     postprocessing.render();
+    camera.position.copy(baseCameraPos);
 
     if (import.meta.env.DEV && devFpsEl) {
       devFpsFrames += 1;

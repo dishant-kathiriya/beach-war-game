@@ -133,7 +133,7 @@ function createTroopModel(cfg, id) {
   return { root, healthBar, mats };
 }
 
-export function createTroopManager({ scene, enemies, projectiles }) {
+export function createTroopManager({ scene, enemies, projectiles, modelLib = null }) {
   const troopGroup = new THREE.Group();
   troopGroup.name = 'AlliedTroops';
   scene.add(troopGroup);
@@ -181,6 +181,9 @@ export function createTroopManager({ scene, enemies, projectiles }) {
     troop.model.healthBar.fillGeo.dispose();
     troop.model.healthBar.fillMat.dispose();
     for (const m of troop.model.mats) m.dispose();
+    if (troop.model.anim && troop.model.anim.dispose) {
+      troop.model.anim.dispose();
+    }
   }
 
   function spawnHealPulse(position) {
@@ -204,7 +207,24 @@ export function createTroopManager({ scene, enemies, projectiles }) {
     if (slotIndex === -1) return null;
 
     const id = nextId++;
-    const model = createTroopModel(cfg, id);
+    let model;
+    if (modelLib && modelLib.isAlliedSoldierReady && modelLib.isAlliedSoldierReady()) {
+      const animated = modelLib.instantiateAlliedSoldier(typeId);
+      if (animated) {
+        const root = new THREE.Group();
+        root.name = `AlliedTroopGLTF_${cfg.id}_${id}`;
+        // Rotate PI so allied soldier faces -Z toward the sea
+        animated.scene.rotation.y = Math.PI;
+        root.add(animated.scene);
+        const healthBar = createTroopHealthBar();
+        root.add(healthBar.group);
+        model = { root, healthBar, mats: animated.flashMaterials, anim: animated };
+      } else {
+        model = createTroopModel(cfg, id);
+      }
+    } else {
+      model = createTroopModel(cfg, id);
+    }
     const [x, y, z] = TROOP_SLOTS[slotIndex];
     model.root.position.set(x, y, z);
     troopGroup.add(model.root);
@@ -250,6 +270,9 @@ export function createTroopManager({ scene, enemies, projectiles }) {
       found.dead = true;
       found.deathTimer = 0;
       found.model.healthBar.group.visible = false;
+      if (found.model.anim) {
+        found.model.anim.play('death', { force: true });
+      }
       // Free the slot immediately when the troop dies
       slots[found.slotIndex] = null;
       dyingTroops.push(found);
@@ -338,6 +361,9 @@ export function createTroopManager({ scene, enemies, projectiles }) {
 
     for (const troop of slots) {
       if (!troop || troop.dead) continue;
+      if (troop.model.anim) {
+        troop.model.anim.mixer.update(dt);
+      }
 
       if (troop.flashTimer > 0) {
         troop.flashTimer -= dt;
