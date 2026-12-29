@@ -586,3 +586,14 @@ export const ENEMY_HIT_FX = {
   hitFlashDuration: 0.1,
   hitFlashColor: 0xffffff,
 };
+
+// Weak-point & armor damage multipliers (Phase 3 single source of truth)
+export const COMBAT_MULTIPLIERS = {
+  headshotHeightRatio: 0.72,
+  headshotMultiplier: 1.9,
+  smallArmsVsJeep: 0.75,
+  smallArmsVsHeavyArmor: 0.5,
+  autocannonVsArmor: 1.35,
+  defeatConsolationBase: 60,
+  defeatConsolationPerWave: 25,
+};

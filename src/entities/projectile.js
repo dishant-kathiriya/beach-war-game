@@ -3,6 +3,12 @@ import { EFFECTS_CONFIG } from '../data/weapons.js';
 import { CASING_CONFIG } from '../data/postprocessing.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const FORWARD_Z = new THREE.Vector3(0, 0, 1);
+
+const MAX_TRACERS = 160;
+const MAX_IMPACT_PARTICLES = 320;
+const MAX_RIPPLES = 48;
+const MAX_PUFFS = 32;
 
 function randomRange(min, max) {
   return min + Math.random() * (max - min);
@@ -82,10 +88,131 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
   );
   rippleGeo.rotateX(-Math.PI / 2);
 
-  const tracers = [];
-  const particles = [];
-  const ripples = [];
-  const puffs = [];
+  const hiddenMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  const tmpColor = new THREE.Color();
+  const tmpPos = new THREE.Vector3();
+  const tmpDir = new THREE.Vector3();
+  const tmpNormal = new THREE.Vector3();
+  const tmpSurfacePoint = new THREE.Vector3();
+  const tmpVec = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3();
+  const tmpMat4 = new THREE.Matrix4();
+  const tmpRight = new THREE.Vector3();
+  const tempDummy = new THREE.Object3D();
+
+  // Fixed-cap InstancedMesh ring-buffer pool for tracers
+  const tracerMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const tracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, MAX_TRACERS);
+  tracerMesh.name = 'TracerPool';
+  tracerMesh.frustumCulled = false;
+  tracerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const tracerSlots = [];
+  for (let i = 0; i < MAX_TRACERS; i++) {
+    tracerMesh.setMatrixAt(i, hiddenMat);
+    tracerMesh.setColorAt(i, tmpColor.setHex(0xffffff));
+    tracerSlots.push({
+      active: false,
+      start: new THREE.Vector3(),
+      end: new THREE.Vector3(),
+      dir: new THREE.Vector3(),
+      distance: 0,
+      traveled: 0,
+      speed: 0,
+      radius: 0.04,
+      length: 1.5,
+      hitType: 'sand',
+      hasHitNormal: false,
+      hitNormal: new THREE.Vector3(0, 1, 0),
+      quat: new THREE.Quaternion(),
+    });
+  }
+  tracerMesh.instanceMatrix.needsUpdate = true;
+  if (tracerMesh.instanceColor) tracerMesh.instanceColor.needsUpdate = true;
+  fxGroup.add(tracerMesh);
+  let tracerCursor = 0;
+
+  // Fixed-cap InstancedMesh ring-buffer pool for impact particles
+  const impactMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+  const impactMesh = new THREE.InstancedMesh(particleGeo, impactMat, MAX_IMPACT_PARTICLES);
+  impactMesh.name = 'ImpactParticlePool';
+  impactMesh.frustumCulled = false;
+  impactMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const impactSlots = [];
+  for (let i = 0; i < MAX_IMPACT_PARTICLES; i++) {
+    impactMesh.setMatrixAt(i, hiddenMat);
+    impactMesh.setColorAt(i, tmpColor.setHex(0xffffff));
+    impactSlots.push({
+      active: false,
+      pos: new THREE.Vector3(),
+      vel: new THREE.Vector3(),
+      rot: new THREE.Euler(),
+      gravity: 15,
+      age: 0,
+      life: 0.5,
+      baseSize: 0.1,
+    });
+  }
+  impactMesh.instanceMatrix.needsUpdate = true;
+  if (impactMesh.instanceColor) impactMesh.instanceColor.needsUpdate = true;
+  fxGroup.add(impactMesh);
+  let impactCursor = 0;
+
+  // Fixed-cap pre-allocated Mesh pools for water ripples/wakes and sand puffs
+  const ripplePool = [];
+  for (let i = 0; i < MAX_RIPPLES; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: EFFECTS_CONFIG.water.rippleColor,
+      transparent: true,
+      opacity: EFFECTS_CONFIG.water.rippleOpacity,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(rippleGeo, mat);
+    mesh.visible = false;
+    fxGroup.add(mesh);
+    ripplePool.push({
+      mesh,
+      mat,
+      active: false,
+      age: 0,
+      life: 1,
+      endScale: 1,
+      startOpacity: 1,
+    });
+  }
+  let rippleCursor = 0;
+
+  const puffPool = [];
+  for (let i = 0; i < MAX_PUFFS; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: EFFECTS_CONFIG.sand.puffColor,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(puffGeo, mat);
+    mesh.visible = false;
+    fxGroup.add(mesh);
+    puffPool.push({
+      mesh,
+      mat,
+      active: false,
+      age: 0,
+      life: 1,
+      baseSize: 0.34,
+    });
+  }
+  let puffCursor = 0;
 
   // Pooled InstancedMesh brass shell casings (zero per-frame geometry/material allocation!)
   const maxCasingsCap = CASING_CONFIG.high;
@@ -102,7 +229,6 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
   casingMesh.frustumCulled = false;
   fxGroup.add(casingMesh);
   const casings = [];
-  const tempDummy = new THREE.Object3D();
 
   function spawnCasing(muzzlePos, dir, barrelIndex) {
     if (activeCasingLimit <= 0) return;
@@ -110,11 +236,12 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       casings.shift();
     }
     const side = barrelIndex === 0 ? -1 : 1;
-    const rightVec = new THREE.Vector3().crossVectors(dir, UP).normalize();
-    const spawnPos = muzzlePos.clone().addScaledVector(dir, -1.75).addScaledVector(rightVec, side * 0.14);
-    const vel = rightVec
+    tmpRight.crossVectors(dir, UP).normalize();
+    const spawnPos = muzzlePos.clone().addScaledVector(dir, -1.75).addScaledVector(tmpRight, side * 0.14);
+    const vel = tmpRight
+      .clone()
       .multiplyScalar(side * randomRange(CASING_CONFIG.speedMin, CASING_CONFIG.speedMax))
-      .add(new THREE.Vector3(0, randomRange(1.8, 3.0), randomRange(-0.4, 0.6)));
+      .add(tmpVec.set(0, randomRange(1.8, 3.0), randomRange(-0.4, 0.6)));
     casings.push({
       pos: spawnPos,
       vel,
@@ -132,44 +259,63 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     }
   }
 
-  const colorCache = new Map();
-  function getBasicMaterial(hex, opacity = 1, additive = false) {
-    const key = `${hex}_${opacity.toFixed(2)}_${additive ? 1 : 0}`;
-    if (!colorCache.has(key)) {
-      colorCache.set(
-        key,
-        new THREE.MeshBasicMaterial({
-          color: hex,
-          transparent: opacity < 1 || additive,
-          opacity,
-          blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-          depthWrite: opacity >= 1 && !additive,
-        }),
-      );
+  function claimRippleSlot() {
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      const idx = (rippleCursor + i) % MAX_RIPPLES;
+      if (!ripplePool[idx].active) {
+        rippleCursor = (idx + 1) % MAX_RIPPLES;
+        return ripplePool[idx];
+      }
     }
-    return colorCache.get(key);
+    const slot = ripplePool[rippleCursor];
+    rippleCursor = (rippleCursor + 1) % MAX_RIPPLES;
+    return slot;
+  }
+
+  function claimPuffSlot() {
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      const idx = (puffCursor + i) % MAX_PUFFS;
+      if (!puffPool[idx].active) {
+        puffCursor = (idx + 1) % MAX_PUFFS;
+        return puffPool[idx];
+      }
+    }
+    const slot = puffPool[puffCursor];
+    puffCursor = (puffCursor + 1) % MAX_PUFFS;
+    return slot;
   }
 
   function spawnSplash(point, normal, hitType) {
     if (hitType === 'sky') return;
 
     const cfg = EFFECTS_CONFIG[hitType] || EFFECTS_CONFIG.sand;
-    const baseNormal = normal ? normal.clone().normalize() : UP.clone();
-    const surfacePoint = point.clone();
+    if (normal) {
+      tmpNormal.copy(normal).normalize();
+    } else {
+      tmpNormal.copy(UP);
+    }
+    tmpSurfacePoint.copy(point);
     if (hitType === 'water' && ocean && ocean.getWaterHeight) {
-      surfacePoint.y = ocean.getWaterHeight(surfacePoint.x, surfacePoint.z);
+      tmpSurfacePoint.y = ocean.getWaterHeight(tmpSurfacePoint.x, tmpSurfacePoint.z);
     }
 
     for (let i = 0; i < cfg.count; i++) {
+      const idx = impactCursor;
+      const p = impactSlots[idx];
+      impactCursor = (impactCursor + 1) % MAX_IMPACT_PARTICLES;
+
       const color = cfg.colors[Math.floor(Math.random() * cfg.colors.length)];
       const size = randomRange(cfg.minSize, cfg.maxSize);
-      const mesh = new THREE.Mesh(particleGeo, getBasicMaterial(color, 0.92, false));
-      mesh.position.copy(surfacePoint);
+      p.active = true;
+      p.age = 0;
+      p.life = randomRange(cfg.minLife, cfg.maxLife);
+      p.gravity = cfg.gravity;
+      p.baseSize = size;
+      p.pos.copy(tmpSurfacePoint);
       if (hitType === 'water') {
-        mesh.position.y += 0.04;
+        p.pos.y += 0.04;
       }
-      mesh.scale.setScalar(size);
-      mesh.rotation.set(
+      p.rot.set(
         Math.random() * Math.PI,
         Math.random() * Math.PI,
         Math.random() * Math.PI,
@@ -179,66 +325,99 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       const vx = (Math.random() - 0.5) * 2 * cfg.spread;
       const vz = (Math.random() - 0.5) * 2 * cfg.spread;
       const vy = randomRange(0.7, 1.15);
-      const vel = baseNormal
-        .clone()
+      p.vel
+        .copy(tmpNormal)
         .multiplyScalar(0.6)
-        .add(new THREE.Vector3(vx, vy, vz))
+        .add(tmpVec.set(vx, vy, vz))
         .normalize()
         .multiplyScalar(speed);
 
-      fxGroup.add(mesh);
-      particles.push({
-        mesh,
-        vel,
-        gravity: cfg.gravity,
-        age: 0,
-        life: randomRange(cfg.minLife, cfg.maxLife),
-        baseSize: size,
-      });
+      if (impactMesh.instanceColor) {
+        impactMesh.setColorAt(idx, tmpColor.setHex(color));
+        impactMesh.instanceColor.needsUpdate = true;
+      }
+      tempDummy.position.copy(p.pos);
+      tempDummy.rotation.copy(p.rot);
+      tempDummy.scale.setScalar(size);
+      tempDummy.updateMatrix();
+      impactMesh.setMatrixAt(idx, tempDummy.matrix);
     }
+    impactMesh.instanceMatrix.needsUpdate = true;
 
     if (hitType === 'water') {
-      const mat = new THREE.MeshBasicMaterial({
-        color: EFFECTS_CONFIG.water.rippleColor,
-        transparent: true,
-        opacity: EFFECTS_CONFIG.water.rippleOpacity,
-        depthWrite: false,
-      });
-      const ring = new THREE.Mesh(rippleGeo, mat);
-      ring.position.set(surfacePoint.x, surfacePoint.y + EFFECTS_CONFIG.water.rippleY, surfacePoint.z);
-      fxGroup.add(ring);
-      ripples.push({
-        mesh: ring,
-        age: 0,
-        life: EFFECTS_CONFIG.water.rippleLife,
-        endScale: EFFECTS_CONFIG.water.rippleEndScale,
-        startOpacity: EFFECTS_CONFIG.water.rippleOpacity,
-      });
+      const r = claimRippleSlot();
+      r.active = true;
+      r.age = 0;
+      r.life = EFFECTS_CONFIG.water.rippleLife;
+      r.endScale = EFFECTS_CONFIG.water.rippleEndScale;
+      r.startOpacity = EFFECTS_CONFIG.water.rippleOpacity;
+      r.mat.color.setHex(EFFECTS_CONFIG.water.rippleColor);
+      r.mat.opacity = r.startOpacity;
+      r.mesh.position.set(
+        tmpSurfacePoint.x,
+        tmpSurfacePoint.y + EFFECTS_CONFIG.water.rippleY,
+        tmpSurfacePoint.z,
+      );
+      r.mesh.scale.setScalar(1);
+      r.mesh.visible = true;
       if (particleSys && particleSys.emitWaterSpray) {
-        particleSys.emitWaterSpray(surfacePoint, 0.75);
+        particleSys.emitWaterSpray(tmpSurfacePoint, 0.75);
       }
     } else if (hitType === 'enemyBoat') {
       if (particleSys && particleSys.emitExplosion) {
-        particleSys.emitExplosion(surfacePoint, 0.85);
+        particleSys.emitExplosion(tmpSurfacePoint, 0.85);
       }
     } else if (hitType === 'sand') {
-      const mat = new THREE.MeshBasicMaterial({
-        color: EFFECTS_CONFIG.sand.puffColor,
-        transparent: true,
-        opacity: 0.58,
-        depthWrite: false,
-      });
-      const puff = new THREE.Mesh(puffGeo, mat);
-      puff.position.copy(point).addScaledVector(baseNormal, 0.14);
-      puff.scale.setScalar(EFFECTS_CONFIG.sand.puffSize);
-      fxGroup.add(puff);
-      puffs.push({
-        mesh: puff,
-        age: 0,
-        life: EFFECTS_CONFIG.sand.puffLife,
-        baseSize: EFFECTS_CONFIG.sand.puffSize,
-      });
+      const pf = claimPuffSlot();
+      pf.active = true;
+      pf.age = 0;
+      pf.life = EFFECTS_CONFIG.sand.puffLife;
+      pf.baseSize = EFFECTS_CONFIG.sand.puffSize;
+      pf.mat.color.setHex(EFFECTS_CONFIG.sand.puffColor);
+      pf.mat.opacity = 0.58;
+      pf.mesh.position.copy(point).addScaledVector(tmpNormal, 0.14);
+      pf.mesh.scale.setScalar(pf.baseSize);
+      pf.mesh.visible = true;
     }
+  }
+
+  function spawnTracerSlot({ start, end, dir, distance, speed, radius, length, color, hitType, hitNormal }) {
+    let idx = tracerCursor;
+    for (let i = 0; i < MAX_TRACERS; i++) {
+      const candidate = (tracerCursor + i) % MAX_TRACERS;
+      if (!tracerSlots[candidate].active) {
+        idx = candidate;
+        break;
+      }
+    }
+    tracerCursor = (idx + 1) % MAX_TRACERS;
+    const slot = tracerSlots[idx];
+    slot.active = true;
+    slot.start.copy(start);
+    slot.end.copy(end);
+    slot.dir.copy(dir);
+    slot.distance = distance;
+    slot.traveled = 0;
+    slot.speed = speed;
+    slot.radius = radius;
+    slot.length = length;
+    slot.hitType = hitType;
+    if (hitNormal) {
+      slot.hasHitNormal = true;
+      slot.hitNormal.copy(hitNormal);
+    } else {
+      slot.hasHitNormal = false;
+    }
+    slot.quat.setFromUnitVectors(FORWARD_Z, slot.dir);
+
+    if (tracerMesh.instanceColor) {
+      tracerMesh.setColorAt(idx, tmpColor.setHex(color));
+      tracerMesh.instanceColor.needsUpdate = true;
+    }
+    tmpScale.set(radius, radius, length);
+    tmpMat4.compose(slot.start, slot.quat, tmpScale);
+    tracerMesh.setMatrixAt(idx, tmpMat4);
+    tracerMesh.instanceMatrix.needsUpdate = true;
   }
 
   function spawnShot({ start, end, dir, hitType, hitNormal, weapon, barrelIndex = 0 }) {
@@ -258,71 +437,53 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     spawnCasing(start, dir, fIdx);
 
     const distance = start.distanceTo(end);
-    const mesh = new THREE.Mesh(
-      tracerGeo,
-      getBasicMaterial(weapon.tracerColor, 0.96, true),
-    );
-    mesh.scale.set(weapon.tracerRadius, weapon.tracerRadius, weapon.tracerLength);
-    mesh.position.copy(start);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    fxGroup.add(mesh);
-
-    tracers.push({
-      mesh,
-      start: start.clone(),
-      end: end.clone(),
-      dir: dir.clone(),
+    spawnTracerSlot({
+      start,
+      end,
+      dir,
       distance,
-      traveled: 0,
       speed: weapon.tracerSpeed,
+      radius: weapon.tracerRadius,
+      length: weapon.tracerLength,
+      color: weapon.tracerColor,
       hitType,
-      hitNormal: hitNormal ? hitNormal.clone() : null,
+      hitNormal,
     });
   }
 
   function spawnEnemyTracer({ start, end, color, speed }) {
-    const dir = new THREE.Vector3().subVectors(end, start).normalize();
+    tmpDir.subVectors(end, start).normalize();
     const distance = start.distanceTo(end);
-    const mesh = new THREE.Mesh(tracerGeo, getBasicMaterial(color, 0.95, true));
-    mesh.scale.set(0.04, 0.04, 1.5);
-    mesh.position.copy(start);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
-    fxGroup.add(mesh);
-
-    tracers.push({
-      mesh,
-      start: start.clone(),
-      end: end.clone(),
-      dir,
+    tmpNormal.set(0, 0.5, 1).normalize();
+    spawnTracerSlot({
+      start,
+      end,
+      dir: tmpDir,
       distance,
-      traveled: 0,
       speed,
+      radius: 0.04,
+      length: 1.5,
+      color,
       hitType: 'sand',
-      hitNormal: new THREE.Vector3(0, 0.5, 1).normalize(),
+      hitNormal: tmpNormal,
     });
   }
 
   function spawnWake(x, z, y) {
-    const mat = new THREE.MeshBasicMaterial({
-      color: EFFECTS_CONFIG.water.rippleColor,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    });
     const wakeY = y !== undefined
       ? y + 0.04
       : (ocean && ocean.getWaterHeight ? ocean.getWaterHeight(x, z) + 0.04 : 0.04);
-    const ring = new THREE.Mesh(rippleGeo, mat);
-    ring.position.set(x, wakeY, z);
-    ring.scale.setScalar(0.85);
-    fxGroup.add(ring);
-    ripples.push({
-      mesh: ring,
-      age: 0,
-      life: 0.65,
-      endScale: 2.35,
-      startOpacity: 0.36,
-    });
+    const r = claimRippleSlot();
+    r.active = true;
+    r.age = 0;
+    r.life = 0.65;
+    r.endScale = 2.35;
+    r.startOpacity = 0.36;
+    r.mat.color.setHex(EFFECTS_CONFIG.water.rippleColor);
+    r.mat.opacity = 0.36;
+    r.mesh.position.set(x, wakeY, z);
+    r.mesh.scale.setScalar(0.85);
+    r.mesh.visible = true;
   }
 
   function update(dt) {
@@ -336,59 +497,74 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       }
     }
 
-    for (let i = tracers.length - 1; i >= 0; i--) {
-      const tr = tracers[i];
+    let tracerDirty = false;
+    for (let i = 0; i < MAX_TRACERS; i++) {
+      const tr = tracerSlots[i];
+      if (!tr.active) continue;
+      tracerDirty = true;
       tr.traveled += tr.speed * dt;
       if (tr.traveled >= tr.distance) {
-        spawnSplash(tr.end, tr.hitNormal, tr.hitType);
-        fxGroup.remove(tr.mesh);
-        tracers.splice(i, 1);
+        tr.active = false;
+        tracerMesh.setMatrixAt(i, hiddenMat);
+        spawnSplash(tr.end, tr.hasHitNormal ? tr.hitNormal : null, tr.hitType);
       } else {
-        tr.mesh.position.copy(tr.start).addScaledVector(tr.dir, tr.traveled);
+        tmpPos.copy(tr.start).addScaledVector(tr.dir, tr.traveled);
+        tmpScale.set(tr.radius, tr.radius, tr.length);
+        tmpMat4.compose(tmpPos, tr.quat, tmpScale);
+        tracerMesh.setMatrixAt(i, tmpMat4);
       }
     }
+    if (tracerDirty) tracerMesh.instanceMatrix.needsUpdate = true;
 
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
+    let impactDirty = false;
+    for (let i = 0; i < MAX_IMPACT_PARTICLES; i++) {
+      const p = impactSlots[i];
+      if (!p.active) continue;
+      impactDirty = true;
       p.age += dt;
       if (p.age >= p.life) {
-        fxGroup.remove(p.mesh);
-        particles.splice(i, 1);
+        p.active = false;
+        impactMesh.setMatrixAt(i, hiddenMat);
         continue;
       }
       p.vel.y -= p.gravity * dt;
-      p.mesh.position.addScaledVector(p.vel, dt);
+      p.pos.addScaledVector(p.vel, dt);
       const scale = p.baseSize * (1 - (p.age / p.life) * 0.65);
-      p.mesh.scale.setScalar(scale);
+      tempDummy.position.copy(p.pos);
+      tempDummy.rotation.copy(p.rot);
+      tempDummy.scale.setScalar(scale);
+      tempDummy.updateMatrix();
+      impactMesh.setMatrixAt(i, tempDummy.matrix);
     }
+    if (impactDirty) impactMesh.instanceMatrix.needsUpdate = true;
 
-    for (let i = ripples.length - 1; i >= 0; i--) {
-      const r = ripples[i];
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      const r = ripplePool[i];
+      if (!r.active) continue;
       r.age += dt;
       if (r.age >= r.life) {
-        fxGroup.remove(r.mesh);
-        r.mesh.material.dispose();
-        ripples.splice(i, 1);
+        r.active = false;
+        r.mesh.visible = false;
         continue;
       }
       const t = r.age / r.life;
       r.mesh.scale.setScalar(1 + t * (r.endScale - 1));
-      r.mesh.material.opacity = r.startOpacity * (1 - t);
+      r.mat.opacity = r.startOpacity * (1 - t);
     }
 
-    for (let i = puffs.length - 1; i >= 0; i--) {
-      const pf = puffs[i];
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      const pf = puffPool[i];
+      if (!pf.active) continue;
       pf.age += dt;
       if (pf.age >= pf.life) {
-        fxGroup.remove(pf.mesh);
-        pf.mesh.material.dispose();
-        puffs.splice(i, 1);
+        pf.active = false;
+        pf.mesh.visible = false;
         continue;
       }
       const t = pf.age / pf.life;
       pf.mesh.scale.setScalar(pf.baseSize * (1 + t * 2.2));
       pf.mesh.position.y += dt * 0.7;
-      pf.mesh.material.opacity = 0.52 * (1 - t);
+      pf.mat.opacity = 0.52 * (1 - t);
     }
 
     // Update pooled brass shell casings
@@ -431,23 +607,28 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       flashes[i].light.intensity = 0;
     }
 
-    for (const tr of tracers) fxGroup.remove(tr.mesh);
-    tracers.length = 0;
-
-    for (const p of particles) fxGroup.remove(p.mesh);
-    particles.length = 0;
-
-    for (const r of ripples) {
-      fxGroup.remove(r.mesh);
-      r.mesh.material.dispose();
+    for (let i = 0; i < MAX_TRACERS; i++) {
+      tracerSlots[i].active = false;
+      tracerMesh.setMatrixAt(i, hiddenMat);
     }
-    ripples.length = 0;
+    tracerMesh.instanceMatrix.needsUpdate = true;
 
-    for (const pf of puffs) {
-      fxGroup.remove(pf.mesh);
-      pf.mesh.material.dispose();
+    for (let i = 0; i < MAX_IMPACT_PARTICLES; i++) {
+      impactSlots[i].active = false;
+      impactMesh.setMatrixAt(i, hiddenMat);
     }
-    puffs.length = 0;
+    impactMesh.instanceMatrix.needsUpdate = true;
+
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      ripplePool[i].active = false;
+      ripplePool[i].mesh.visible = false;
+    }
+
+    for (let i = 0; i < MAX_PUFFS; i++) {
+      puffPool[i].active = false;
+      puffPool[i].mesh.visible = false;
+    }
+
     casings.length = 0;
     casingMesh.count = 0;
   }

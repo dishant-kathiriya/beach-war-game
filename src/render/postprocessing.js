@@ -130,6 +130,7 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
     const cfg = POSTPROCESSING_CONFIG[currentQualityId] || POSTPROCESSING_CONFIG.medium;
+    composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
     bloomPass.setSize(
       Math.max(1, Math.round(w * cfg.bloomScale)),

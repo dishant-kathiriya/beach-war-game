@@ -1,12 +1,44 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { MODEL_CONFIG, PACK_MODELS } from '../data/models.js';
+import { MODEL_CONFIG, MODEL_OVERRIDES, PACK_MODELS } from '../data/models.js';
+
+function bindRigNodes(root) {
+  const bound = {
+    turret: null,
+    barrel: null,
+    wheels: [],
+    propeller: null,
+    rotor: null,
+    tailRotor: null,
+    radar: null,
+    ramp: null,
+    muzzle: null,
+  };
+  root.traverse((obj) => {
+    const n = (obj.name || '').toLowerCase();
+    if (!n) return;
+    if (!bound.turret && n.includes('turret')) bound.turret = obj;
+    else if (!bound.barrel && n.includes('barrel')) bound.barrel = obj;
+    else if (n.startsWith('wheel_') || n.startsWith('wheel')) bound.wheels.push(obj);
+    else if (!bound.propeller && (n.includes('propeller') || n === 'prop')) bound.propeller = obj;
+    else if (!bound.tailRotor && (n.includes('tailrotor') || n.includes('tail_rotor'))) bound.tailRotor = obj;
+    else if (!bound.rotor && (n.includes('mainrotor') || n.includes('rotor'))) bound.rotor = obj;
+    else if (!bound.radar && n.includes('radar')) bound.radar = obj;
+    else if (!bound.ramp && n.includes('ramp')) bound.ramp = obj;
+    else if (!bound.muzzle && n.includes('muzzle')) bound.muzzle = obj;
+  });
+  return bound;
+}
 
 function findClip(animations, candidates) {
   if (!animations || animations.length === 0) return null;
   for (const name of candidates) {
-    const found = animations.find((clip) => clip.name === name);
+    const found = animations.find((clip) => clip.name.toLowerCase() === name.toLowerCase());
+    if (found) return found;
+  }
+  for (const name of candidates) {
+    const found = animations.find((clip) => clip.name.toLowerCase().includes(name.toLowerCase()));
     if (found) return found;
   }
   return animations[0];
@@ -181,6 +213,12 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
       scene: clonedScene,
       mixer,
       play,
+      resetPose() {
+        mixer.stopAllAction();
+        mixer.setTime(0);
+        currentAction = null;
+        currentState = null;
+      },
       flashMaterials,
       dispose() {
         mixer.stopAllAction();
@@ -310,11 +348,151 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
     onPackReadyCallbacks.push(cb);
   }
 
+  function loadOverrideModel(key) {
+    const spec = MODEL_OVERRIDES[key];
+    if (!spec || !spec.url) return Promise.resolve(null);
+    const cacheKey = `override_${key}`;
+    if (cache.has(cacheKey)) return cache.get(cacheKey);
+
+    const promise = new Promise((resolve) => {
+      loader.load(
+        spec.url,
+        (gltf) => {
+          const wrapper = new THREE.Group();
+          gltf.scene.rotation.order = 'YXZ';
+          gltf.scene.rotation.x = spec.rotX ?? 0;
+          gltf.scene.rotation.y = spec.rotY ?? 0;
+          wrapper.add(gltf.scene);
+
+          const rawBox = measureObjectBounds(wrapper);
+          let scale = spec.scale ?? 1;
+          let offsetY = spec.offsetY ?? 0;
+          let offsetZ = spec.offsetZ ?? 0;
+          if (rawBox && spec.targetLength) {
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            rawBox.getSize(size);
+            rawBox.getCenter(center);
+            const longest = Math.max(size.z, size.x, 0.01);
+            scale = spec.targetLength / longest;
+            offsetY = spec.groundAlign ? -rawBox.min.y * scale : -center.y * scale;
+            offsetZ = -center.z * scale;
+          }
+
+          const clips = {
+            idle: findClip(gltf.animations, ['idle']),
+            walk: findClip(gltf.animations, ['walk']),
+            run: findClip(gltf.animations, ['run', 'walk']),
+            aim: findClip(gltf.animations, ['aim', 'idle_shoot', 'idle']),
+            shoot: findClip(gltf.animations, ['shoot', 'fire', 'idle_shoot']),
+            death: findClip(gltf.animations, ['death', 'die']),
+          };
+          const entry = {
+            gltf,
+            scene: wrapper,
+            scale,
+            offsetY,
+            offsetZ,
+            clips,
+            spec,
+            hasAnimations: Boolean(gltf.animations && gltf.animations.length > 0),
+          };
+          packResolved.set(cacheKey, entry);
+          resolve(entry);
+        },
+        undefined,
+        () => resolve(null),
+      );
+    });
+
+    cache.set(cacheKey, promise);
+    return promise;
+  }
+
+  function instantiateOverrideModel(key, { cloneMaterials = true } = {}) {
+    const entry = packResolved.get(`override_${key}`);
+    if (!entry) return null;
+
+    const root = new THREE.Group();
+    const cloned = entry.hasAnimations ? cloneSkeleton(entry.scene) : entry.scene.clone(true);
+    cloned.scale.setScalar(entry.scale);
+    cloned.position.set(0, entry.offsetY, entry.offsetZ);
+    root.add(cloned);
+
+    const flashMaterials = [];
+    if (cloneMaterials) {
+      const seen = new Map();
+      cloned.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mapMat = (m) => {
+          if (!seen.has(m)) {
+            const copy = m.clone();
+            seen.set(m, copy);
+            flashMaterials.push(copy);
+          }
+          return seen.get(m);
+        };
+        obj.material = Array.isArray(obj.material) ? obj.material.map(mapMat) : mapMat(obj.material);
+      });
+    }
+
+    applyQualityToClone(cloned);
+    const nodes = bindRigNodes(cloned);
+
+    let mixer = null;
+    const actions = {};
+    if (entry.hasAnimations) {
+      mixer = new THREE.AnimationMixer(cloned);
+      for (const [k, clip] of Object.entries(entry.clips)) {
+        if (!clip) continue;
+        const action = mixer.clipAction(clip);
+        if (k === 'death') {
+          action.loop = THREE.LoopOnce;
+          action.clampWhenFinished = true;
+        }
+        actions[k] = action;
+      }
+    }
+
+    let currentAction = null;
+    let currentState = null;
+    const anim = mixer
+      ? {
+          mixer,
+          play(stateKey, { force = false } = {}) {
+            const next = actions[stateKey] || actions.idle || actions.walk;
+            if (!next || (!force && currentState === stateKey)) return;
+            if (currentAction && currentAction !== next) currentAction.fadeOut(0.16);
+            next.reset().fadeIn(0.16).play();
+            currentAction = next;
+            currentState = stateKey;
+          },
+          resetPose() {
+            mixer.stopAllAction();
+            mixer.setTime(0);
+            currentAction = null;
+            currentState = null;
+          },
+          dispose() {
+            mixer.stopAllAction();
+            mixer.uncacheRoot(cloned);
+          },
+        }
+      : null;
+
+    return { root, flashMaterials, nodes, anim, isOverrideModel: true };
+  }
+
+  function hasOverride(key) {
+    return packResolved.has(`override_${key}`);
+  }
+
   function preloadAll() {
     const tasks = [
       loadEnemySoldier(),
       loadAlliedSoldier(),
       ...Object.keys(PACK_MODELS).map((k) => loadPackModel(k)),
+      ...Object.keys(MODEL_OVERRIDES).map((k) => loadOverrideModel(k)),
     ];
     return Promise.all(tasks).then((res) => {
       for (const cb of onPackReadyCallbacks) cb();
@@ -331,6 +509,8 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
     instantiateEnemySoldier,
     instantiateAlliedSoldier,
     instantiatePackModel,
+    instantiateOverrideModel,
+    hasOverride,
     isEnemySoldierReady,
     isAlliedSoldierReady,
     isPackReady,

@@ -2,7 +2,7 @@
   "name": "sea-beach-security",
   "displayName": "Sea Beach Security",
   "description": "An offline-first 3D coastal beach defence game inside VS Code and Antigravity. Defend your bunker with twin guns, rockets, and air strikes across 25 themed campaigns.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "dishant-kathiriya",
   "license": "MIT",
   "icon": "assets/icon.png",

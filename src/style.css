@@ -118,6 +118,28 @@ body.is-airstrike-targeting canvas {
   color: #ffe299;
 }
 
+.perf-overlay {
+  position: fixed;
+  top: 90px;
+  left: 16px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(14, 18, 24, 0.84);
+  border: 1px solid rgba(155, 224, 138, 0.48);
+  color: #b4f0a2;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 30;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+.perf-overlay[hidden] {
+  display: none;
+}
+
 .dev-fps-badge {
   position: fixed;
   top: 90px;
@@ -2080,6 +2102,56 @@ body.is-menu .hud-overlay {
 
 .upg-pips {
   flex-wrap: wrap;
+}
+
+.ch-hitmarker {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%) scale(0.8);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.hm-tick {
+  position: absolute;
+  width: 7px;
+  height: 2px;
+  border-radius: 1px;
+  background: #ffffff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.7);
+}
+
+.hm-tl { top: 4px; left: 1px; transform: rotate(45deg); }
+.hm-tr { top: 4px; right: 1px; transform: rotate(-45deg); }
+.hm-bl { bottom: 4px; left: 1px; transform: rotate(-45deg); }
+.hm-br { bottom: 4px; right: 1px; transform: rotate(45deg); }
+
+.ch-hitmarker.is-hit {
+  opacity: 0.95;
+  transform: translate(-50%, -50%) scale(1.0);
+}
+
+.ch-hitmarker.is-armor {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.08);
+}
+
+.ch-hitmarker.is-armor .hm-tick {
+  background: #ffd268;
+}
+
+.ch-hitmarker.is-kill {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.25);
+}
+
+.ch-hitmarker.is-kill .hm-tick {
+  width: 9px;
+  height: 2.5px;
+  background: #ff4c3b;
 }
 
 @media (max-width: 760px) {

@@ -1,5 +1,5 @@
 import { CAMPAIGN_CONFIG } from '../data/campaigns.js';
-import { DEFAULT_QUALITY, QUALITY_PRESETS } from '../data/quality.js';
+import { QUALITY_PRESETS, getDefaultQuality } from '../data/quality.js';
 
 export const SAVE_KEYS = {
   real: 'sea_beach_security_save_v1',
@@ -27,7 +27,7 @@ export function createDefaultSave() {
       equippedSkinId: 'standard',
       upgradesByWeapon: {},
     },
-    qualityId: DEFAULT_QUALITY,
+    qualityId: getDefaultQuality(),
     muted: false,
   };
 }
@@ -125,7 +125,7 @@ function sanitizeSave(raw) {
 
   const qualityId = typeof raw.qualityId === 'string' && QUALITY_PRESETS[raw.qualityId]
     ? raw.qualityId
-    : DEFAULT_QUALITY;
+    : getDefaultQuality();
   const muted = Boolean(raw.muted);
 
   return {
@@ -148,7 +148,7 @@ function sanitizeSave(raw) {
   };
 }
 
-export function createSaveSystem({ storage = null, sessionStorage = null, allowTestSlot = false } = {}) {
+export function createSaveSystem({ storage = null, sessionStorage = null, allowTestSlot = false, debounceMs = 250 } = {}) {
   const store = getSafeStorage(storage);
   const sess = getSafeSessionStorage(sessionStorage);
 
@@ -192,14 +192,51 @@ export function createSaveSystem({ storage = null, sessionStorage = null, allowT
   }
 
   let current = readSlot(activeSlot);
+  let dirty = false;
+  let flushTimer = null;
+
+  function cancelPendingFlush() {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    dirty = false;
+  }
+
+  function flush() {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!dirty) return current;
+    dirty = false;
+    current = writeSlot(activeSlot, current);
+    return current;
+  }
 
   function load() {
+    cancelPendingFlush();
     current = readSlot(activeSlot);
     return current;
   }
 
   function persist(nextData = current) {
-    current = writeSlot(activeSlot, nextData);
+    current = sanitizeSave(nextData);
+    if (debounceMs <= 0) {
+      cancelPendingFlush();
+      current = writeSlot(activeSlot, current);
+      return current;
+    }
+    dirty = true;
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+    }
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      if (!dirty) return;
+      dirty = false;
+      current = writeSlot(activeSlot, current);
+    }, debounceMs);
     return current;
   }
 
@@ -241,11 +278,13 @@ export function createSaveSystem({ storage = null, sessionStorage = null, allowT
       }
     }
 
+    cancelPendingFlush();
     current = writeSlot(activeSlot, next);
     return current;
   }
 
   function resetSave() {
+    cancelPendingFlush();
     current = createDefaultSave();
     if (store) {
       try {
@@ -260,6 +299,7 @@ export function createSaveSystem({ storage = null, sessionStorage = null, allowT
   function enterTestSlot(snapshotData) {
     if (!allowTestSlot) return current;
     if (activeSlot === 'test') return current;
+    flush();
     activeSlot = 'test';
     if (sess) {
       try {
@@ -275,6 +315,7 @@ export function createSaveSystem({ storage = null, sessionStorage = null, allowT
 
   function switchToRealSlot() {
     if (!allowTestSlot) return current;
+    flush();
     activeSlot = 'real';
     if (sess) {
       try {
@@ -303,9 +344,21 @@ export function createSaveSystem({ storage = null, sessionStorage = null, allowT
     return total;
   }
 
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush();
+    });
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => {
+      flush();
+    });
+  }
+
   return {
     load,
     persist,
+    flush,
     getData,
     getTotalCleared,
     isLevelUnlocked,

@@ -3,6 +3,7 @@ import { SCENE_CONFIG } from '../data/scene.js';
 import { AIM_CONFIG } from '../data/weapons.js';
 import {
   BASE_CONFIG,
+  COMBAT_MULTIPLIERS,
   ENEMIES,
   ENEMY_HIT_FX,
   STEP3_SPAWN_CONFIG,
@@ -118,6 +119,21 @@ function createSoldierModel(cfg, enemyId) {
   torso.receiveShadow = true;
   root.add(torso);
 
+  // Tactical plate carrier vest, shoulder pads & field backpack for stronger silhouette
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.4, 0.31), helmetMat);
+  vest.position.set(0, 1.12, 0);
+  root.add(vest);
+
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.38, 0.17), bootsMat);
+  pack.position.set(0, 1.14, -0.2);
+  root.add(pack);
+
+  for (const side of [-1, 1]) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.22), helmetMat);
+    pad.position.set(side * 0.28, 1.29, 0);
+    root.add(pad);
+  }
+
   const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.15, 0.42), uniformMat);
   rightArm.position.set(0.26, 1.2, 0.18);
   root.add(rightArm);
@@ -141,6 +157,10 @@ function createSoldierModel(cfg, enemyId) {
   helmet.position.y = 1.68;
   helmet.castShadow = true;
   root.add(helmet);
+
+  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.1), helmetMat);
+  brim.position.set(0, 1.61, 0.2);
+  root.add(brim);
 
   const hitbox = makeHitbox(cfg, enemyId, 'enemy');
   root.add(hitbox);
@@ -1248,7 +1268,45 @@ export function createEnemyManager({
     return spawnFootUnit('rifle_soldier', dropX, dropZ, opts);
   }
 
+  function createOverrideModelWrapper(typeId, cfg, enemyId, hitType) {
+    if (!modelLib || !modelLib.hasOverride || !modelLib.hasOverride(typeId)) return null;
+    const inst = modelLib.instantiateOverrideModel(typeId, { cloneMaterials: true });
+    if (!inst) return null;
+
+    const hitbox = makeHitbox(cfg, enemyId, hitType);
+    inst.root.add(hitbox);
+
+    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+    inst.root.add(healthBar.group);
+
+    const n = inst.nodes || {};
+    return {
+      root: inst.root,
+      hitbox,
+      healthBar,
+      flashMaterials: inst.flashMaterials,
+      anim: inst.anim || null,
+      turretPivot: n.turret || null,
+      barrelRecoilGroup: n.barrel || null,
+      wheels: n.wheels && n.wheels.length > 0 ? n.wheels : null,
+      propPivot: n.propeller || null,
+      mainRotor: n.rotor || null,
+      tailRotor: n.tailRotor || null,
+      radarBar: n.radar || null,
+      rampPivot: n.ramp || null,
+      muzzleAnchor: n.muzzle || null,
+      turrets: null,
+      frontTurretPivot: null,
+      rearTurretPivot: null,
+      flame: null,
+      burnerMat: null,
+      isOverrideModel: true,
+    };
+  }
+
   function createPackModelWrapper(packKey, cfg, enemyId, hitType, { rootName }) {
+    const override = createOverrideModelWrapper(packKey, cfg, enemyId, hitType);
+    if (override) return override;
     if (!modelLib || !modelLib.isPackReady || !modelLib.isPackReady(packKey)) return null;
     const inst = modelLib.instantiatePackModel(packKey, { cloneMaterials: true });
     if (!inst) return null;
@@ -1289,26 +1347,47 @@ export function createEnemyManager({
     const built = fleetLib.createFleetModel(typeId, cfg, enemyId);
     if (!built) return null;
 
-    const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
-    built.root.add(hitbox);
+    let hitbox = built._cachedHitbox;
+    if (!hitbox) {
+      hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+      built.root.add(hitbox);
+      built._cachedHitbox = hitbox;
+    } else {
+      hitbox.userData.enemyId = enemyId;
+      hitbox.userData.enemyType = 'enemyBoat';
+      hitbox.visible = true;
+    }
 
-    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
-    built.root.add(healthBar.group);
+    let healthBar = built._cachedHealthBar;
+    if (!healthBar) {
+      healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+      built.root.add(healthBar.group);
+      built._cachedHealthBar = healthBar;
+    } else {
+      healthBar.setRatio(1);
+    }
 
     if (built.turrets) {
       for (const t of built.turrets) {
-        const tHealthBar = createHealthBar(2.6, 0.24, 2.05);
-        t.pivot.add(tHealthBar.group);
-        t.healthBar = tHealthBar;
+        if (!t.healthBar) {
+          const tHealthBar = createHealthBar(2.6, 0.24, 2.05);
+          t.pivot.add(tHealthBar.group);
+          t.healthBar = tHealthBar;
+        } else {
+          t.healthBar.setRatio(1);
+        }
+        if (t.hitbox) {
+          t.hitbox.userData.enemyId = enemyId;
+          t.hitbox.userData.enemyType = 'enemyBoat';
+          t.hitbox.visible = true;
+        }
       }
     }
 
-    return {
-      ...built,
-      hitbox,
-      healthBar,
-      isPackModel: false,
-    };
+    built.hitbox = hitbox;
+    built.healthBar = healthBar;
+    built.isPackModel = false;
+    return built;
   }
 
   function spawnVessel(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null, ignoreCap = false } = {}) {
@@ -1319,6 +1398,7 @@ export function createEnemyManager({
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model =
+      createOverrideModelWrapper(typeId, cfg, id, 'enemyBoat') ||
       createArticulatedFleetWrapper(typeId, cfg, id) ||
       createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
       (typeId === 'landing_craft'
@@ -1370,24 +1450,37 @@ export function createEnemyManager({
     const built = vehicleLib.createVehicleModel(typeId, cfg, enemyId);
     if (!built) return null;
 
-    const hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
-    built.root.add(hitbox);
+    let hitbox = built._cachedHitbox;
+    if (!hitbox) {
+      hitbox = makeHitbox(cfg, enemyId, 'enemyBoat');
+      built.root.add(hitbox);
+      built._cachedHitbox = hitbox;
+    } else {
+      hitbox.userData.enemyId = enemyId;
+      hitbox.userData.enemyType = 'enemyBoat';
+      hitbox.visible = true;
+    }
 
-    const healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
-    built.root.add(healthBar.group);
+    let healthBar = built._cachedHealthBar;
+    if (!healthBar) {
+      healthBar = createHealthBar(cfg.healthBarWidth, cfg.healthBarHeight, cfg.healthBarOffsetY);
+      built.root.add(healthBar.group);
+      built._cachedHealthBar = healthBar;
+    } else {
+      healthBar.setRatio(1);
+    }
 
-    return {
-      ...built,
-      hitbox,
-      healthBar,
-      isPackModel: false,
-    };
+    built.hitbox = hitbox;
+    built.healthBar = healthBar;
+    built.isPackModel = false;
+    return built;
   }
 
   function spawnGroundVehicle(typeId, { hpMultiplier = 1, dmgMultiplier = 1, rewardMultiplier = 1, laneX = null } = {}) {
     const cfg = ENEMIES[typeId];
     const id = nextId++;
     const model =
+      createOverrideModelWrapper(typeId, cfg, id, 'enemyBoat') ||
       createArticulatedVehicleWrapper(typeId, cfg, id) ||
       createPackModelWrapper(typeId, cfg, id, 'enemyBoat', { rootName: typeId }) ||
       (typeId === 'tank'
@@ -1959,6 +2052,14 @@ export function createEnemyManager({
 
   function removeEnemyMesh(enemy) {
     enemyGroup.remove(enemy.model.root);
+    if (enemy.model.isArticulatedVehicle && vehicleLib && vehicleLib.releaseVehicleInstance) {
+      vehicleLib.releaseVehicleInstance(enemy.model);
+      return;
+    }
+    if (enemy.model.isArticulatedFleet && fleetLib && fleetLib.releaseFleetInstance) {
+      fleetLib.releaseFleetInstance(enemy.model);
+      return;
+    }
     enemy.model.hitbox.geometry.dispose();
     enemy.model.hitbox.material.dispose();
     enemy.model.healthBar.bgGeo.dispose();
@@ -2000,19 +2101,55 @@ export function createEnemyManager({
     enemyId,
     amount,
     hitPoint,
-    { damageType = 'bullet', multiplier = 1, turretIndex } = {},
+    { damageType = 'bullet', weaponId = null, multiplier = 1, turretIndex } = {},
   ) {
     const enemy = enemies.get(enemyId);
     if (!enemy || enemy.dead) return false;
 
+    const isInfantry = enemy.kind === 'soldier' || enemy.kind === 'heavy_gunner';
+    const isJeep = enemy.kind === 'jeep';
+    const isHeavyArmor = enemy.kind === 'tank' || enemy.kind === 'siege_tank';
+    const isWarship =
+      enemy.kind === 'patrol_warship' ||
+      enemy.kind === 'armed_warship' ||
+      enemy.kind === 'battleship';
+
     let finalDamage = amount * multiplier;
+    let isHeadshot = false;
+    let isArmorResist = false;
+
     if (damageType === 'rocket' && enemy.cfg.rocketDamageMultiplier) {
       finalDamage *= enemy.cfg.rocketDamageMultiplier;
     } else if (damageType === 'anti_air' && multiplier === 1 && enemy.cfg.antiAirVulnerable) {
       finalDamage *= 1.6;
     } else if (damageType === 'airstrike' && enemy.cfg.airstrikeDamageMultiplier) {
       finalDamage *= enemy.cfg.airstrikeDamageMultiplier;
+    } else if (damageType === 'bullet') {
+      // Infantry & heavy gunner head weak-point bonus
+      if (isInfantry && hitPoint && enemy.model && enemy.model.hitbox) {
+        const boxH = enemy.isParatrooper && enemy.state === 'parachuting'
+          ? 0
+          : (enemy.cfg.groundHitboxSize ? enemy.cfg.groundHitboxSize[1] : enemy.cfg.hitboxSize[1]);
+        if (boxH > 0) {
+          const relY = hitPoint.y - enemy.model.root.position.y;
+          if (relY >= boxH * COMBAT_MULTIPLIERS.headshotHeightRatio) {
+            finalDamage *= COMBAT_MULTIPLIERS.headshotMultiplier;
+            isHeadshot = true;
+          }
+        }
+      } else if (weaponId === 'autocannon' && (isJeep || isHeavyArmor || isWarship)) {
+        finalDamage *= COMBAT_MULTIPLIERS.autocannonVsArmor;
+      } else if (isHeavyArmor) {
+        finalDamage *= COMBAT_MULTIPLIERS.smallArmsVsHeavyArmor;
+        isArmorResist = true;
+      } else if (isJeep) {
+        finalDamage *= COMBAT_MULTIPLIERS.smallArmsVsJeep;
+        isArmorResist = true;
+      }
     }
+
+    // Store last hit metadata for HUD weak-point feedback (preserves boolean return!)
+    enemy.lastHitMeta = { isHeadshot, isArmorResist };
 
     // Route hit to an individual destructible Battleship turret if targeted
     if (turretIndex !== undefined && enemy.turrets && enemy.turrets[turretIndex]) {
@@ -2234,7 +2371,9 @@ export function createEnemyManager({
       const groundY = enemy.fromWater
         ? Math.max(cfg.wadeMaxDepth, rawGroundY)
         : Math.max(0, rawGroundY);
-      root.position.y = groundY;
+      const walkBob = enemy.model.anim ? 0 : Math.abs(Math.sin(enemy.walkPhase)) * 0.07;
+      root.position.y = groundY + walkBob;
+      root.rotation.x = 0.05;
 
       const waterY = sampleWaterY(root.position.x, root.position.z, elapsed);
       if (groundY < waterY + 0.04) {
@@ -2247,10 +2386,16 @@ export function createEnemyManager({
     } else if (enemy.state === 'shooting') {
       const [bx, , bz] = BASE_CONFIG.hitTargetPos;
       root.rotation.y = Math.atan2(bx - root.position.x, bz - root.position.z);
+      enemy.recoilKick = Math.max(0, (enemy.recoilKick || 0) - dt * 6.0);
+      root.rotation.x = 0.035 - enemy.recoilKick * 0.12;
 
       enemy.fireCooldown -= dt;
       if (enemy.fireCooldown <= 0) {
         enemy.fireCooldown = cfg.fireInterval;
+        enemy.recoilKick = 1.0;
+        if (enemy.model.anim) {
+          enemy.model.anim.play('shoot', { force: true });
+        }
         fireEnemyShot(root, 1.2, 0.65, cfg, enemy.dmgMultiplier ?? 1);
       }
     }
@@ -3318,9 +3463,15 @@ export function createEnemyManager({
     };
   }
 
+  function getEnemyLastHitMeta(enemyId) {
+    const enemy = enemies.get(enemyId);
+    return enemy ? enemy.lastHitMeta || null : null;
+  }
+
   return {
     update,
     damageEnemy,
+    getEnemyLastHitMeta,
     getHitMeshes,
     getActiveEnemies,
     getBossState,

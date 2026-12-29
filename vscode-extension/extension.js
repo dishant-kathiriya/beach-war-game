@@ -47,6 +47,7 @@ function getGameHtml(webview, context) {
     </style>
     <script>
       (function () {
+        window.__SBS_WEBVIEW__ = true;
         var vscodeApi = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : null;
         var seed = ${safeJson};
         var mem = Object.assign({}, seed);
@@ -106,21 +107,55 @@ function openGamePanel(context) {
   panel.iconPath = vscode.Uri.joinPath(context.extensionUri, 'assets', 'icon.png');
   panel.webview.html = getGameHtml(panel.webview, context);
 
-  panel.webview.onDidReceiveMessage(async (msg) => {
+  let storageState = { ...(context.globalState.get(STORAGE_KEY, {}) || {}) };
+  let storageDirty = false;
+  let flushTimer = null;
+
+  function flushStorage() {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (!storageDirty) return;
+    storageDirty = false;
+    return context.globalState.update(STORAGE_KEY, { ...storageState });
+  }
+
+  function scheduleFlush() {
+    storageDirty = true;
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+    }
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      flushStorage();
+    }, 300);
+  }
+
+  panel.webview.onDidReceiveMessage((msg) => {
     if (!msg || typeof msg !== 'object') return;
-    const current = { ...(context.globalState.get(STORAGE_KEY, {}) || {}) };
     if (msg.type === 'sbs:setItem' && typeof msg.key === 'string') {
-      current[msg.key] = String(msg.value);
-      await context.globalState.update(STORAGE_KEY, current);
+      storageState[msg.key] = String(msg.value);
+      scheduleFlush();
     } else if (msg.type === 'sbs:removeItem' && typeof msg.key === 'string') {
-      delete current[msg.key];
-      await context.globalState.update(STORAGE_KEY, current);
+      delete storageState[msg.key];
+      scheduleFlush();
     } else if (msg.type === 'sbs:clear') {
-      await context.globalState.update(STORAGE_KEY, {});
+      storageState = {};
+      scheduleFlush();
+    }
+  });
+
+  panel.onDidChangeViewState((e) => {
+    const visible = Boolean(e.webviewPanel.visible);
+    panel.webview.postMessage({ type: 'sbs:visibility', visible });
+    if (!visible) {
+      flushStorage();
     }
   });
 
   panel.onDidDispose(() => {
+    flushStorage();
     if (activePanel === panel) activePanel = null;
   });
 

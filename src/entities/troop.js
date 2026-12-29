@@ -89,6 +89,21 @@ function createTroopModel(cfg, id) {
   torso.receiveShadow = true;
   root.add(torso);
 
+  // Tactical plate carrier vest, shoulder pads & field backpack for stronger silhouette
+  const vest = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.42, 0.33), helmetMat);
+  vest.position.set(0, 1.06, 0);
+  root.add(vest);
+
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.18), bootMat);
+  pack.position.set(0, 1.08, 0.21);
+  root.add(pack);
+
+  for (const side of [-1, 1]) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.22), helmetMat);
+    pad.position.set(side * 0.29, 1.24, 0);
+    root.add(pad);
+  }
+
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.28), skinMat);
   head.position.y = 1.48;
   head.castShadow = true;
@@ -98,6 +113,10 @@ function createTroopModel(cfg, id) {
   helmet.position.y = 1.63;
   helmet.castShadow = true;
   root.add(helmet);
+
+  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.1), helmetMat);
+  brim.position.set(0, 1.56, -0.2);
+  root.add(brim);
 
   // Role-specific silhouette prop facing -Z (toward the sea)
   if (cfg.id === 'rocket_soldier') {
@@ -240,6 +259,9 @@ export function createTroopManager({ scene, enemies, projectiles, modelLib = nul
       actionCooldown: 0.3 + Math.random() * 0.4,
       flashTimer: 0,
       deathTimer: 0,
+      baseY: y,
+      breathPhase: Math.random() * Math.PI * 2,
+      recoilKick: 0,
       model,
     };
 
@@ -379,6 +401,12 @@ export function createTroopManager({ scene, enemies, projectiles, modelLib = nul
         troop.model.healthBar.group.lookAt(camera.position);
       }
 
+      // Procedural breathing idle bob & firing recoil recovery so troops feel alive
+      troop.breathPhase += dt * 2.4;
+      troop.recoilKick = Math.max(0, troop.recoilKick - dt * 6.5);
+      troop.model.root.position.y = troop.baseY + Math.sin(troop.breathPhase) * 0.018;
+      troop.model.root.rotation.x = active ? (-0.045 + troop.recoilKick * 0.14) : 0;
+
       if (!active) continue;
 
       troop.actionCooldown -= dt;
@@ -400,6 +428,10 @@ export function createTroopManager({ scene, enemies, projectiles, modelLib = nul
       }
 
       troop.actionCooldown = troop.cfg.fireInterval;
+      troop.recoilKick = 1.0;
+      if (troop.model.anim) {
+        troop.model.anim.play('shoot', { force: true });
+      }
       const myPos = troop.model.root.position;
       const targetPos = target.position.clone();
       targetPos.y += target.kind === 'boat' ? 0.9 : 1.05;

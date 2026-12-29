@@ -1,13 +1,13 @@
 <div align="center">
-  <img src="assets/icon.png" alt="Sea Beach Security Icon" width="128" height="128" />
+  <img src="https://raw.githubusercontent.com/dishant-kathiriya/beach-war-game/main/vscode-extension/assets/icon.png" alt="Sea Beach Security Icon" width="128" height="128" />
   <h1>Sea Beach Security</h1>
   <p><strong>An offline-first 3D wave-based coastal defence game inside VS Code and Antigravity.</strong></p>
   <p>Defend your elevated bunker overlooking the sea against amphibious troops, armored tanks, warships, and strike aircraft across 25 themed campaigns.</p>
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/bunker.jpg" alt="Bunker Defence Preview" width="49%" />
-  <img src="docs/screenshots/boss-battle.jpg" alt="Battleship Boss Battle Preview" width="49%" />
+  <img src="https://raw.githubusercontent.com/dishant-kathiriya/beach-war-game/main/vscode-extension/docs/screenshots/bunker.jpg" alt="Bunker Defence Preview" width="49%" />
+  <img src="https://raw.githubusercontent.com/dishant-kathiriya/beach-war-game/main/vscode-extension/docs/screenshots/boss-battle.jpg" alt="Battleship Boss Battle Preview" width="49%" />
 </p>
 
 ---
@@ -37,10 +37,10 @@
 ## Preview Gallery
 
 ### 25 Coastal Campaigns · 4 Themes
-![Campaign themes showcase](docs/screenshots/campaigns.jpg)
+![Campaign themes showcase](https://raw.githubusercontent.com/dishant-kathiriya/beach-war-game/main/vscode-extension/docs/screenshots/campaigns.jpg)
 
 ### 5 Live-Switchable Weapons (`1-5`) · Upgrades to Level 10
-![Weapons showcase](docs/screenshots/weapons.jpg)
+![Weapons showcase](https://raw.githubusercontent.com/dishant-kathiriya/beach-war-game/main/vscode-extension/docs/screenshots/weapons.jpg)
 
 ---
 

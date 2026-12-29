@@ -1,6 +1,17 @@
 import { getLevelData } from '../data/campaigns.js';
 import { BOSS_WAVES, WAVE_CONFIG, WAVE_ENEMY_COSTS } from '../data/waves.js';
 
+export const GAME_STATES = {
+  menu: 'menu',
+  campaign_select: 'campaign_select',
+  level_map: 'level_map',
+  combat: 'combat',
+  shop_break: 'shop_break',
+  paused: 'paused',
+  victory: 'victory',
+  defeat: 'defeat',
+};
+
 export function getWaveBudget(wave) {
   return WAVE_CONFIG.budgetBase + WAVE_CONFIG.budgetPerWave * wave;
 }
@@ -48,10 +59,10 @@ export function createWaveSystem({
   let bannerTimer = 0;
   let laneCursor = 0;
   let bonusPaidForWave = 0;
-  let activeLevel = null; // When set, runs campaign level mode (NO +8% per-wave HP growth!)
+  let activeLevel = null; // Campaign level mode (applies GAME_RULES.md +8% HP/wave & $100+$25*w bonus)
 
   function getActiveHpMultiplier(waveNumber) {
-    if (activeLevel) return activeLevel.enemyStatMult;
+    if (activeLevel) return Number((activeLevel.enemyStatMult * getWaveHpMultiplier(waveNumber)).toFixed(4));
     return getWaveHpMultiplier(waveNumber);
   }
 
@@ -74,7 +85,7 @@ export function createWaveSystem({
 
   function getActiveBonus(waveNumber) {
     if (activeLevel) {
-      const baseBonus = activeLevel.waveBonusBase + activeLevel.waveBonusPerWave * waveNumber;
+      const baseBonus = WAVE_CONFIG.bonusBase + WAVE_CONFIG.bonusPerWave * waveNumber;
       const clearExtra = waveNumber >= activeLevel.waveCount ? activeLevel.levelClearBonus : 0;
       return Math.round(baseBonus * activeLevel.rewardMult) + clearExtra;
     }

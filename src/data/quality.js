@@ -1,6 +1,21 @@
 export const QUALITY_ORDER = ['low', 'medium', 'high'];
 export const DEFAULT_QUALITY = 'medium';
 
+export function isWebview() {
+  return typeof window !== 'undefined' && window.__SBS_WEBVIEW__ === true;
+}
+
+export function getDefaultQuality() {
+  return isWebview() ? 'low' : DEFAULT_QUALITY;
+}
+
+export function getEffectiveMaxPixelRatio(qualityId) {
+  if (isWebview()) {
+    return qualityId === 'low' ? 1.0 : 1.25;
+  }
+  return (QUALITY_PRESETS[qualityId] || QUALITY_PRESETS[DEFAULT_QUALITY]).maxPixelRatio;
+}
+
 export const QUALITY_PRESETS = {
   low: {
     id: 'low',

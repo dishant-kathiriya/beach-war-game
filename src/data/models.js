@@ -101,3 +101,9 @@ export const TWIN_TURRET_CONFIG = {
   recoilRecovery: 18,
   gunLengthScale: 1.05,
 };
+
+// Optional local drop-in GLB/GLTF override map (no external CDNs).
+// Place replacement files under public/assets/models/overrides/ and add an entry here:
+//   tank: { url: '/assets/models/overrides/tank.glb', targetLength: 5.8, rotY: 0, groundAlign: true }
+// See public/assets/models/REPLACEMENT_GUIDE.md for expected scales, axes, clips, and node names.
+export const MODEL_OVERRIDES = {};

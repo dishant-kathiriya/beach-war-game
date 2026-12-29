@@ -89,6 +89,12 @@ export function createHud({
       <span class="ch-tick ch-bottom"></span>
       <span class="ch-tick ch-left"></span>
       <span class="ch-dot"></span>
+      <div class="ch-hitmarker" id="hud-hitmarker" aria-hidden="true">
+        <span class="hm-tick hm-tl"></span>
+        <span class="hm-tick hm-tr"></span>
+        <span class="hm-tick hm-bl"></span>
+        <span class="hm-tick hm-br"></span>
+      </div>
       <div class="ch-status" id="hud-ch-status"></div>
     </div>
 
@@ -191,6 +197,28 @@ export function createHud({
 
   document.body.appendChild(root);
 
+  const perfOverlayEl = document.createElement('div');
+  perfOverlayEl.className = 'perf-overlay';
+  perfOverlayEl.id = 'hud-perf-overlay';
+  const searchParams =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  let perfVisible = Boolean(
+    searchParams && searchParams.has('fps') && searchParams.get('fps') !== '0',
+  );
+  perfOverlayEl.hidden = !perfVisible;
+  perfOverlayEl.textContent = 'FPS -- · CALLS -- · TRIS --';
+  document.body.appendChild(perfOverlayEl);
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', (event) => {
+      if ((event.code === 'F3' || event.key === 'F3') && !event.repeat) {
+        event.preventDefault();
+        perfVisible = !perfVisible;
+        perfOverlayEl.hidden = !perfVisible;
+      }
+    });
+  }
+
   const moneyPanel = root.querySelector('#hud-money-panel');
   const moneyValue = root.querySelector('#hud-money-value');
   const qualityPanel = root.querySelector('#hud-quality-panel');
@@ -228,7 +256,30 @@ export function createHud({
   const startEarlyBtn = root.querySelector('#hud-start-early-btn');
   const popupLayer = root.querySelector('#hud-popup-layer');
   const crosshair = root.querySelector('#hud-crosshair');
+  const hitmarkerEl = root.querySelector('#hud-hitmarker');
   const chStatus = root.querySelector('#hud-ch-status');
+  let hitmarkerTimer = 0;
+  let hitmarkerResetId = null;
+
+  function triggerHitMarker(kind = 'hit') {
+    if (!hitmarkerEl) return;
+    if (hitmarkerResetId !== null) {
+      window.clearTimeout(hitmarkerResetId);
+      hitmarkerResetId = null;
+    }
+    hitmarkerEl.classList.remove('is-hit', 'is-armor', 'is-kill');
+    // Force clean CSS animation restart without allocating nodes
+    void hitmarkerEl.offsetWidth;
+    const cls = kind === 'kill' ? 'is-kill' : (kind === 'armor' ? 'is-armor' : 'is-hit');
+    hitmarkerEl.classList.add(cls);
+    const dur = kind === 'kill' ? 210 : 120;
+    hitmarkerTimer = dur;
+    hitmarkerResetId = window.setTimeout(() => {
+      hitmarkerEl.classList.remove('is-hit', 'is-armor', 'is-kill');
+      hitmarkerResetId = null;
+      hitmarkerTimer = 0;
+    }, dur);
+  }
   const weaponName = root.querySelector('#hud-weapon-name');
   const weaponBadge = root.querySelector('#hud-weapon-badge');
   const heatFill = root.querySelector('#hud-heat-fill');
@@ -347,7 +398,24 @@ export function createHud({
     });
   }
 
-  const activePopups = [];
+  const MAX_POPUPS = 24;
+  const popupPool = [];
+  for (let i = 0; i < MAX_POPUPS; i++) {
+    const el = document.createElement('div');
+    el.className = 'money-popup';
+    el.style.opacity = '0';
+    el.hidden = true;
+    popupLayer.appendChild(el);
+    popupPool.push({
+      el,
+      active: false,
+      worldPos: new THREE.Vector3(),
+      age: 0,
+      duration: 1,
+      riseDistance: 1,
+    });
+  }
+  let popupCursor = 0;
   const tempWorld = new THREE.Vector3();
 
   const LARGE_POPUP_KINDS = new Set([
@@ -365,36 +433,47 @@ export function createHud({
     'battleship',
   ]);
 
+  function claimPopupSlot() {
+    for (let i = 0; i < MAX_POPUPS; i++) {
+      const idx = (popupCursor + i) % MAX_POPUPS;
+      if (!popupPool[idx].active) {
+        popupCursor = (idx + 1) % MAX_POPUPS;
+        return popupPool[idx];
+      }
+    }
+    const slot = popupPool[popupCursor];
+    popupCursor = (popupCursor + 1) % MAX_POPUPS;
+    return slot;
+  }
+
   function spawnMoneyPopup(worldPosition, amount, kind = 'soldier') {
     const pCfg = ECONOMY_CONFIG.popup;
     const isLarge = LARGE_POPUP_KINDS.has(kind);
-    const el = document.createElement('div');
-    el.className = isLarge ? 'money-popup is-boat' : 'money-popup';
-    el.textContent = `+${ECONOMY_CONFIG.currencySymbol}${amount}`;
-    popupLayer.appendChild(el);
-
-    const startPos = worldPosition.clone();
-    startPos.y += isLarge ? pCfg.boatOffsetY : pCfg.soldierOffsetY;
-
-    activePopups.push({
-      el,
-      worldPos: startPos,
-      age: 0,
-      duration: pCfg.duration,
-      riseDistance: pCfg.riseDistance,
-    });
+    const slot = claimPopupSlot();
+    slot.active = true;
+    slot.age = 0;
+    slot.duration = pCfg.duration;
+    slot.riseDistance = pCfg.riseDistance;
+    slot.worldPos.copy(worldPosition);
+    slot.worldPos.y += isLarge ? pCfg.boatOffsetY : pCfg.soldierOffsetY;
+    slot.el.className = isLarge ? 'money-popup is-boat' : 'money-popup';
+    slot.el.textContent = `+${ECONOMY_CONFIG.currencySymbol}${amount}`;
+    slot.el.style.opacity = '1';
+    slot.el.hidden = false;
   }
 
   function updatePopups(dt, camera) {
     const width = window.innerWidth;
     const height = window.innerHeight;
 
-    for (let i = activePopups.length - 1; i >= 0; i--) {
-      const popup = activePopups[i];
+    for (let i = 0; i < MAX_POPUPS; i++) {
+      const popup = popupPool[i];
+      if (!popup.active) continue;
       popup.age += dt;
       if (popup.age >= popup.duration) {
-        popup.el.remove();
-        activePopups.splice(i, 1);
+        popup.active = false;
+        popup.el.hidden = true;
+        popup.el.style.opacity = '0';
         continue;
       }
 
@@ -420,10 +499,11 @@ export function createHud({
   }
 
   function clearPopups() {
-    for (const popup of activePopups) {
-      popup.el.remove();
+    for (let i = 0; i < MAX_POPUPS; i++) {
+      popupPool[i].active = false;
+      popupPool[i].el.hidden = true;
+      popupPool[i].el.style.opacity = '0';
     }
-    activePopups.length = 0;
   }
 
   function setQualitySelection(id) {
@@ -628,5 +708,25 @@ export function createHud({
     pauseOverlayEl.hidden = !paused;
   }
 
-  return { update, setQualitySelection, setMutedState, setPausedVisible, spawnMoneyPopup, updatePopups, clearPopups };
+  function isPerfVisible() {
+    return perfVisible;
+  }
+
+  function updatePerf({ fps, calls, triangles }) {
+    if (!perfVisible) return;
+    perfOverlayEl.textContent = `FPS ${fps} · CALLS ${calls} · TRIS ${triangles}`;
+  }
+
+  return {
+    update,
+    setQualitySelection,
+    setMutedState,
+    setPausedVisible,
+    spawnMoneyPopup,
+    updatePopups,
+    clearPopups,
+    triggerHitMarker,
+    isPerfVisible,
+    updatePerf,
+  };
 }

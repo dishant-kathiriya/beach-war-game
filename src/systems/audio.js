@@ -8,10 +8,11 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
   let surfStarted = false;
   let muted = Boolean(initialMuted);
   let paused = false;
+  let backgroundHidden = false;
 
   function ensureContext() {
     if (ctx) {
-      if (ctx.state === 'suspended') {
+      if (ctx.state === 'suspended' && !backgroundHidden && !muted) {
         ctx.resume().catch(() => {});
       }
       return ctx;
@@ -21,7 +22,7 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
       if (!AudioCtx) return null;
       ctx = new AudioCtx();
       masterGain = ctx.createGain();
-      masterGain.gain.value = muted ? 0 : AUDIO_CONFIG.masterVolume;
+      masterGain.gain.value = muted || backgroundHidden ? 0 : AUDIO_CONFIG.masterVolume;
       masterGain.connect(ctx.destination);
 
       // Shared 2-second white noise buffer (zero per-shot allocations!)
@@ -62,7 +63,7 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
       lfo.start();
 
       surfGain = ctx.createGain();
-      surfGain.gain.value = paused ? 0 : AUDIO_CONFIG.surfVolume;
+      surfGain.gain.value = paused || muted || backgroundHidden ? 0 : AUDIO_CONFIG.surfVolume;
 
       src.connect(filter);
       filter.connect(surfGain);
@@ -79,15 +80,18 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
 
   function updateMasterGain() {
     if (!masterGain || !ctx) return;
-    masterGain.gain.setTargetAtTime(muted ? 0 : AUDIO_CONFIG.masterVolume, ctx.currentTime, 0.02);
+    masterGain.gain.setTargetAtTime(muted || backgroundHidden ? 0 : AUDIO_CONFIG.masterVolume, ctx.currentTime, 0.02);
     if (surfGain) {
-      surfGain.gain.setTargetAtTime(paused || muted ? 0 : AUDIO_CONFIG.surfVolume, ctx.currentTime, 0.08);
+      surfGain.gain.setTargetAtTime(paused || muted || backgroundHidden ? 0 : AUDIO_CONFIG.surfVolume, ctx.currentTime, 0.08);
     }
   }
 
   function setMuted(value) {
     muted = Boolean(value);
     updateMasterGain();
+    if (!muted && !backgroundHidden && ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
   }
 
   function toggleMute() {
@@ -98,6 +102,20 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
   function setPaused(value) {
     paused = Boolean(value);
     updateMasterGain();
+  }
+
+  function setBackgroundHidden(hidden) {
+    backgroundHidden = Boolean(hidden);
+    updateMasterGain();
+    if (ctx) {
+      if (backgroundHidden) {
+        if (ctx.state === 'running') {
+          ctx.suspend().catch(() => {});
+        }
+      } else if (!muted && ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+    }
   }
 
   function playShot(weaponId = 'light_mg') {
@@ -265,6 +283,7 @@ export function createAudioSystem({ initialMuted = AUDIO_CONFIG.defaultMuted } =
     toggleMute,
     isMuted: () => muted,
     setPaused,
+    setBackgroundHidden,
     playShot,
     playExplosion,
     playRocket,

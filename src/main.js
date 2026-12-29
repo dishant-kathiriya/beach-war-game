@@ -2,9 +2,9 @@ import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
 import { isPlayableSlice } from './data/campaigns.js';
-import { BASE_CONFIG, ENEMIES } from './data/enemies.js';
+import { BASE_CONFIG, COMBAT_MULTIPLIERS, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
-import { QUALITY_PRESETS } from './data/quality.js';
+import { QUALITY_PRESETS, getEffectiveMaxPixelRatio } from './data/quality.js';
 import { SKINS, WEAPONS, WEAPON_ORDER } from './data/weapons.js';
 import { createSky } from './world/sky.js';
 import { createOcean } from './world/ocean.js';
@@ -26,7 +26,7 @@ import { createCombatSystem } from './systems/combat.js';
 import { createEconomySystem } from './systems/economy.js';
 import { createLoadoutSystem } from './systems/loadout.js';
 import { createSaveSystem } from './systems/save.js';
-import { createWaveSystem } from './systems/waves.js';
+import { createWaveSystem, GAME_STATES } from './systems/waves.js';
 import { createAirStrikeSystem } from './systems/airstrike.js';
 import { createRocketSystem } from './systems/rockets.js';
 import { createAudioSystem } from './systems/audio.js';
@@ -50,6 +50,8 @@ function init() {
   let activeLevel = 1;
   let inMenu = true;
   let paused = false;
+  let gameState = GAME_STATES.menu;
+  let defeatPaid = false;
   let isHydrating = false;
 
   // Unlock Web Audio on first user interaction
@@ -57,12 +59,15 @@ function init() {
   window.addEventListener('keydown', () => audio.unlock(), { once: true });
 
   const renderer = new THREE.WebGLRenderer({ antialias: rCfg.antialias });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, initialPreset.maxPixelRatio));
+  renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio || 1, getEffectiveMaxPixelRatio(currentQualityId)),
+  );
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = rCfg.exposure;
+  renderer.info.autoReset = false;
   document.body.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -152,7 +157,9 @@ function init() {
     const preset = QUALITY_PRESETS[qualityId];
     if (!preset) return;
     currentQualityId = qualityId;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.maxPixelRatio));
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, getEffectiveMaxPixelRatio(qualityId)),
+    );
     renderer.setSize(window.innerWidth, window.innerHeight);
     lights.applyQuality(preset);
     environment.applyQuality(preset);
@@ -202,6 +209,17 @@ function init() {
 
     if (baseState.health <= 0) {
       baseState.gameOver = true;
+      gameState = GAME_STATES.defeat;
+      if (!defeatPaid) {
+        defeatPaid = true;
+        const wState = waves.getState();
+        const consolation = Math.round(
+          (COMBAT_MULTIPLIERS.defeatConsolationBase + COMBAT_MULTIPLIERS.defeatConsolationPerWave * (wState.wave || 1)) *
+            (wState.rewardMultiplier || 1),
+        );
+        economy.awardBonus(consolation);
+        persistProgress();
+      }
       document.body.classList.add('is-gameover');
       document.body.classList.remove('is-break', 'is-victory');
       combat.setEnabled(false);
@@ -253,6 +271,7 @@ function init() {
     onEnemyKilled({ id, kind, reward, position }) {
       if (economy.awardKill(id, reward)) {
         hud.spawnMoneyPopup(position, reward, kind);
+        if (hud.triggerHitMarker) hud.triggerHitMarker('kill');
         const isBig = kind !== 'soldier';
         audio.playKill(isBig);
         if (isBig) audio.playExplosion(1.1);
@@ -271,6 +290,16 @@ function init() {
     enemies,
     projectiles,
     loadout,
+    onHit({ type, enemyId, turretIndex }) {
+      if (enemyId !== null && hud && hud.triggerHitMarker) {
+        const meta = enemies.getEnemyLastHitMeta ? enemies.getEnemyLastHitMeta(enemyId) : null;
+        const isWeakOrArmor =
+          type === 'enemyBoat' ||
+          turretIndex !== undefined ||
+          Boolean(meta && meta.isHeadshot);
+        hud.triggerHitMarker(isWeakOrArmor ? 'armor' : 'hit');
+      }
+    },
     onShot(weaponId) {
       audio.playShot(weaponId);
     },
@@ -451,6 +480,7 @@ function init() {
     baseState.health = BASE_CONFIG.maxHealth;
     baseState.damageFlash = 0;
     baseState.gameOver = false;
+    defeatPaid = false;
     warningState.text = '';
     warningState.timer = 0;
     document.body.classList.remove('is-gameover', 'is-break', 'is-victory', 'is-airstrike-targeting');
@@ -619,18 +649,9 @@ function init() {
   });
   turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
 
-  // Dev-only test keys, FPS counter & separate test-save badge (stripped from production builds)
-  let devFpsEl = null;
+  // Dev-only test keys & separate test-save badge (stripped from production builds)
   let devSaveBadge = null;
-  let devFpsFrames = 0;
-  let devFpsElapsed = 0;
   if (import.meta.env.DEV) {
-    devFpsEl = document.createElement('div');
-    devFpsEl.className = 'dev-fps-badge';
-    devFpsEl.id = 'dev-fps-counter';
-    devFpsEl.textContent = 'FPS --';
-    document.body.appendChild(devFpsEl);
-
     devSaveBadge = document.createElement('button');
     devSaveBadge.type = 'button';
     devSaveBadge.className = 'dev-save-badge';
@@ -684,9 +705,60 @@ function init() {
   const timer = new THREE.Timer();
   timer.connect(document);
 
+  let rafId = null;
+  let docVisible = !document.hidden;
+  let panelVisible = true;
+  let isAppVisible = docVisible && panelVisible;
+  let perfSampleStart = performance.now();
+  let perfFrames = 0;
+
+  function stopLoop() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function startLoop() {
+    if (rafId === null && isAppVisible) {
+      timer.reset();
+      perfSampleStart = performance.now();
+      perfFrames = 0;
+      rafId = requestAnimationFrame(animate);
+    }
+  }
+
+  function applyVisibility() {
+    const nextVisible = docVisible && panelVisible;
+    if (nextVisible === isAppVisible) return;
+    isAppVisible = nextVisible;
+    audio.setBackgroundHidden(!isAppVisible);
+    if (!isAppVisible) {
+      stopLoop();
+      save.flush();
+    } else {
+      startLoop();
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    docVisible = !document.hidden;
+    applyVisibility();
+  });
+
+  window.addEventListener('message', (event) => {
+    if (event.data && event.data.type === 'sbs:visibility') {
+      panelVisible = Boolean(event.data.visible);
+      applyVisibility();
+    }
+  });
+
   function onResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, getEffectiveMaxPixelRatio(currentQualityId)),
+    );
     renderer.setSize(window.innerWidth, window.innerHeight);
     ocean.onResize();
     postprocessing.onResize();
@@ -694,7 +766,9 @@ function init() {
   window.addEventListener('resize', onResize);
 
   function animate() {
-    requestAnimationFrame(animate);
+    rafId = null;
+    if (!isAppVisible) return;
+
     timer.update();
     const dt = Math.min(timer.getDelta(), 0.05);
     const elapsed = timer.getElapsed();
@@ -741,6 +815,11 @@ function init() {
       document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
       document.body.classList.toggle('is-airstrike-targeting', airStrikeState.targeting);
 
+      if (baseState.gameOver) gameState = GAME_STATES.defeat;
+      else if (waveState.victory) gameState = GAME_STATES.victory;
+      else if (isBreak) gameState = GAME_STATES.shop_break;
+      else gameState = GAME_STATES.combat;
+
       combat.update(dt);
       projectiles.update(dt);
       particles.update(dt);
@@ -773,6 +852,13 @@ function init() {
         visible: !baseState.gameOver && !waveState.victory && !isBreak,
       });
     } else {
+      if (paused) gameState = GAME_STATES.paused;
+      else if (menus) {
+        const scr = menus.getScreen();
+        if (scr === 'campaigns') gameState = GAME_STATES.campaign_select;
+        else if (scr === 'levels') gameState = GAME_STATES.level_map;
+        else gameState = GAME_STATES.menu;
+      }
       combat.setEnabled(false);
       shop.update({
         waveState: waves.getState(),
@@ -787,22 +873,38 @@ function init() {
 
     const shake = particles.getShakeOffset();
     camera.position.copy(baseCameraPos).add(shake);
+    renderer.info.reset();
     postprocessing.render();
     camera.position.copy(baseCameraPos);
 
-    if (import.meta.env.DEV && devFpsEl) {
-      devFpsFrames += 1;
-      devFpsElapsed += dt;
-      if (devFpsElapsed >= 0.4) {
-        const fps = Math.round(devFpsFrames / devFpsElapsed);
-        devFpsEl.textContent = `FPS ${fps}`;
-        devFpsFrames = 0;
-        devFpsElapsed = 0;
+    if (hud && hud.isPerfVisible()) {
+      perfFrames += 1;
+      const now = performance.now();
+      const elapsedMs = now - perfSampleStart;
+      if (elapsedMs >= 350) {
+        const fps = Math.round((perfFrames * 1000) / elapsedMs);
+        hud.updatePerf({
+          fps,
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+        });
+        perfSampleStart = now;
+        perfFrames = 0;
       }
+    } else {
+      perfFrames = 0;
+      perfSampleStart = performance.now();
+    }
+
+    if (isAppVisible) {
+      rafId = requestAnimationFrame(animate);
     }
   }
 
-  animate();
+  audio.setBackgroundHidden(!isAppVisible);
+  if (isAppVisible) {
+    startLoop();
+  }
 }
 
 init();

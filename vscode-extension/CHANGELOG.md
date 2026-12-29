@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+- **Phase 1 — VS Code Webview Performance:** Visibility pause/resume (`visibilitychange` & `sbs:visibility`) with delta clamping (`<= 0.05s`) and mute-respecting audio suspend/resume; Webview `LOW` default + DPR caps (`1.0` LOW / `1.25` MED & HIGH); debounced `localStorage` (`250 ms`) & `globalState.update` (`~300 ms`) with flush on hide/dispose; pooled projectiles, impact particles, ripples/wakes, sand puffs, shockwaves, vehicles, and fleet; toggleable `F3` / `?fps` perf overlay with multi-pass `CALLS` / `TRIS`.
+- **Phase 2 — Visuals, Model Pipeline & Combat Juice:** Local `MODEL_OVERRIDES` GLB loader with `bindRigNodes` & `AnimationMixer` cleanup (`REPLACEMENT_GUIDE.md`); upgraded bunker turret & infantry silhouettes with idle sway, walk bob, aim lean, and recoil; sharper tracers, armor spark bursts, reticle hit-marker flash (white / amber crit / red kill), and pooled cash popups.
+- **Phase 3 — Game Logic & Economy:** Explicit `GAME_STATES` enum; restored `+8%` per-wave HP growth and `$100 + $25 × wave` bonus in campaign mode; infantry head weak-point (`1.9×`), small-arms armor resistance (`0.75×` Jeep / `0.5×` Tank & Siege Tank), and Autocannon anti-armor bonus (`1.35×`); defeat consolation bonus preventing `$0` soft-locks.
+- **Phase 4 — Bundle Shrink & Packaging QA:** Automated packaged JPEG compression (`960 px`, q76) inside `build-extension.mjs`, pruned 22 unused/duplicate prototype models from the Webview bundle, and added automated zero-CDN / zero-`/assets/` checks.
+
+## 0.2.1
+- Phase 1 VS Code Webview performance fixes:
+  - Pause `requestAnimationFrame` and mute/suspend Web Audio when hidden (`visibilitychange` & `sbs:visibility`); clamp delta on resume (`<= 0.05s`) without overriding user mute state.
+  - Default unsaved Webview quality to `LOW` (`window.__SBS_WEBVIEW__ === true`) and cap DPR (`1.0` on `LOW`, `1.25` on `MED`/`HIGH`).
+  - Debounced `localStorage` (`250 ms`) and `globalState.update` (`~300 ms`) with immediate flush on hide/dispose.
+  - Pooled projectiles, impact particles, ripples/wakes, sand puffs, shockwaves, and articulated vehicle/fleet instances to cut allocation spikes and fix inline geometry leaks.
+  - Added toggleable perf overlay (`F3` or `?fps`) showing FPS, accurate multi-pass `renderer.info.render.calls`, and triangles.
+
 ## 0.2.0
 - Aligned extension manifest, `assets/` layout, `viewsWelcome` launcher, and `docs/screenshots/` README structure with `Typing Aim` for clean Visual Studio Marketplace & Open VSX publishing.
 - Removed redundant `activationEvents` (VS Code `^1.85.0` auto-activates from `contributes`).

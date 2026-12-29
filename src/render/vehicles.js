@@ -475,9 +475,20 @@ function createDetailedWheel(radius, width, rubberMat, rimMat, hubMat, boltGeo, 
 }
 
 export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
+  const MAX_POOL_PER_TYPE = 6;
+  const pool = new Map();
   let activeQualityId = qualityId;
   let texCache = null;
   const sharedShadowTex = buildContactShadowTexture();
+
+  function clearPool() {
+    for (const list of pool.values()) {
+      for (const model of list) {
+        disposeVehicleInstance(model);
+      }
+    }
+    pool.clear();
+  }
 
   function disposeTexCache() {
     if (!texCache) return;
@@ -510,6 +521,7 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
   function applyQuality(nextQualityId) {
     if (nextQualityId === activeQualityId && texCache) return;
     activeQualityId = nextQualityId;
+    clearPool();
     disposeTexCache();
     ensureTextures();
   }
@@ -1127,8 +1139,8 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     cupola.position.set(-0.56 * S, 0.86 * S, -0.22 * S);
     turretPivot.add(cupola);
     const opticMat = new THREE.MeshStandardMaterial({
-      color: palette.optic,
-      emissive: palette.optic,
+      color: spec.palette.optic,
+      emissive: spec.palette.optic,
       emissiveIntensity: 1.35,
       roughness: 0.18,
       metalness: 0.5,
@@ -1261,10 +1273,21 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
   }
 
   function createVehicleModel(typeId, cfg, enemyId) {
-    const tex = ensureTextures();
     const spec = VEHICLE_SPECS[typeId];
     if (!spec) return null;
 
+    const list = pool.get(typeId);
+    while (list && list.length > 0) {
+      const pooled = list.pop();
+      if (pooled._qualityId === activeQualityId) {
+        const prefix = typeId === 'jeep' ? 'Jeep' : (typeId === 'siege_tank' ? 'SiegeTank' : 'Tank');
+        pooled.root.name = `${prefix}_${enemyId}`;
+        return pooled;
+      }
+      disposeVehicleInstance(pooled);
+    }
+
+    const tex = ensureTextures();
     const armorSet =
       typeId === 'jeep' ? tex.jeepArmor : (typeId === 'siege_tank' ? tex.siegeArmor : tex.tankArmor);
     const mats = makeVehicleMaterials(
@@ -1275,33 +1298,144 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       typeId === 'jeep' ? null : tex.tread,
     );
 
-    if (typeId === 'jeep') return buildJeep(cfg, mats, enemyId);
-    return buildTank(typeId, cfg, mats, enemyId);
+    const model = typeId === 'jeep'
+      ? buildJeep(cfg, mats, enemyId)
+      : buildTank(typeId, cfg, mats, enemyId);
+    if (model) {
+      model.typeId = typeId;
+      model._qualityId = activeQualityId;
+      model.baseBarrelZ = model.barrelRecoilGroup ? model.barrelRecoilGroup.position.z : 0;
+    }
+    return model;
+  }
+
+  function releaseVehicleInstance(model) {
+    if (!model || !model.isArticulatedVehicle) return;
+    if (model._qualityId !== activeQualityId || !model.typeId) {
+      disposeVehicleInstance(model);
+      return;
+    }
+    let list = pool.get(model.typeId);
+    if (!list) {
+      list = [];
+      pool.set(model.typeId, list);
+    }
+    if (list.length >= MAX_POOL_PER_TYPE) {
+      disposeVehicleInstance(model);
+      return;
+    }
+
+    model.root.position.set(0, 0, 0);
+    model.root.rotation.set(0, 0, 0);
+    model.root.scale.set(1, 1, 1);
+
+    if (model.flashMaterials) {
+      for (let i = 0; i < model.flashMaterials.length; i++) {
+        const mat = model.flashMaterials[i];
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+        if (model.baseColors && model.baseColors[i] !== undefined) {
+          mat.color.setHex(model.baseColors[i]);
+        }
+      }
+    }
+    if (model._cachedHealthBar) {
+      model._cachedHealthBar.setRatio(1);
+    }
+    if (model._cachedHitbox) {
+      model._cachedHitbox.visible = true;
+    }
+    if (model.hullGroup) {
+      model.hullGroup.position.set(0, 0, 0);
+      model.hullGroup.rotation.set(0, 0, 0);
+    }
+    if (model.wheels) {
+      for (const w of model.wheels) {
+        w.rotation.x = 0;
+      }
+    }
+    if (model.turretPivot) {
+      model.turretPivot.rotation.set(0, 0, 0);
+    }
+    if (model.barrelRecoilGroup) {
+      model.barrelRecoilGroup.position.z = model.baseBarrelZ ?? 0;
+    }
+    if (model.muzzleFlash) {
+      model.muzzleFlash.visible = false;
+    }
+    if (model.muzzleFlashMat) {
+      model.muzzleFlashMat.opacity = 0.95;
+    }
+    if (model.antennaPivot) {
+      model.antennaPivot.rotation.set(0, 0, 0);
+    }
+    if (model.treadMapClone) {
+      model.treadMapClone.offset.set(0, 0);
+    }
+    if (model.treadNormalClone) {
+      model.treadNormalClone.offset.set(0, 0);
+    }
+    if (model.shadow) {
+      if (model.shadow.mat) model.shadow.mat.opacity = 0.72;
+      if (model.shadow.mesh) model.shadow.mesh.rotation.set(0, 0, 0);
+    }
+
+    list.push(model);
   }
 
   function disposeVehicleInstance(model) {
     if (!model || !model.isArticulatedVehicle) return;
-    if (model.shadow) {
-      model.shadow.geo.dispose();
-      model.shadow.mat.dispose();
+    const geoSet = new Set();
+    if (model.root) {
+      model.root.traverse((obj) => {
+        if (obj.geometry) geoSet.add(obj.geometry);
+      });
     }
     if (model.extraGeos) {
-      for (const g of model.extraGeos) g.dispose();
+      for (const g of model.extraGeos) {
+        if (g) geoSet.add(g);
+      }
+    }
+    if (model.shadow && model.shadow.geo) {
+      geoSet.add(model.shadow.geo);
+    }
+    if (model._cachedHitbox && model._cachedHitbox.geometry) {
+      geoSet.add(model._cachedHitbox.geometry);
+    }
+    if (model._cachedHealthBar) {
+      if (model._cachedHealthBar.bgGeo) geoSet.add(model._cachedHealthBar.bgGeo);
+      if (model._cachedHealthBar.fillGeo) geoSet.add(model._cachedHealthBar.fillGeo);
+    }
+    for (const g of geoSet) {
+      g.dispose();
+    }
+
+    if (model.shadow && model.shadow.mat) {
+      model.shadow.mat.dispose();
     }
     if (model.treadMapClone) model.treadMapClone.dispose();
     if (model.treadNormalClone) model.treadNormalClone.dispose();
     if (model.extraMats) {
       for (const m of model.extraMats) m.dispose();
     }
+    if (model._cachedHitbox && model._cachedHitbox.material) {
+      model._cachedHitbox.material.dispose();
+    }
+    if (model._cachedHealthBar) {
+      if (model._cachedHealthBar.bgMat) model._cachedHealthBar.bgMat.dispose();
+      if (model._cachedHealthBar.fillMat) model._cachedHealthBar.fillMat.dispose();
+    }
   }
 
   function dispose() {
+    clearPool();
     disposeTexCache();
     sharedShadowTex.dispose();
   }
 
   return {
     createVehicleModel,
+    releaseVehicleInstance,
     disposeVehicleInstance,
     applyQuality,
     dispose,

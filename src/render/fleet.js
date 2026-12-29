@@ -338,9 +338,20 @@ function createNavalTurret({ scale = 1, barrelCount = 1, armorMat, steelMat, fla
 }
 
 export function createFleetLibrary({ qualityId = 'medium' } = {}) {
+  const MAX_POOL_PER_TYPE = 6;
+  const pool = new Map();
   let activeQualityId = qualityId;
   let texCache = null;
   const sharedRotorBlur = buildRotorBlurTexture();
+
+  function clearPool() {
+    for (const list of pool.values()) {
+      for (const model of list) {
+        disposeFleetInstance(model);
+      }
+    }
+    pool.clear();
+  }
 
   function disposeTexCache() {
     if (!texCache) return;
@@ -373,6 +384,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
   function applyQuality(nextQualityId) {
     if (nextQualityId === activeQualityId && texCache) return;
     activeQualityId = nextQualityId;
+    clearPool();
     disposeTexCache();
     ensureTextures();
   }
@@ -381,9 +393,11 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     const qCfg = FLEET_QUALITY[activeQualityId] || FLEET_QUALITY.medium;
     const tex = ensureTextures();
     const flashMaterials = [];
+    const baseColors = [];
     const track = (m) => {
       m.envMapIntensity = qCfg.envMapIntensity;
       flashMaterials.push(m);
+      baseColors.push(m.color.getHex());
       return m;
     };
 
@@ -470,6 +484,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       beaconMat,
       rotorBlurMat,
       flashMaterials,
+      baseColors,
       allMaterials,
       qCfg,
     };
@@ -572,6 +587,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       radarBar,
       buoyancy: VESSEL_BUOYANCY.speedboat,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats: m.allMaterials,
       extraGeos,
       isArticulatedFleet: true,
@@ -660,6 +676,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       radarBar,
       buoyancy: VESSEL_BUOYANCY.landing_craft,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats: m.allMaterials,
       extraGeos,
       isArticulatedFleet: true,
@@ -795,6 +812,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       deckTurrets: [frontTurret, rearTurret],
       buoyancy: VESSEL_BUOYANCY[typeId],
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats,
       extraGeos,
       isArticulatedFleet: true,
@@ -912,6 +930,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
         muzzleFlash: built.muzzleFlash,
         flashTimer: 0,
         mat: tMat,
+        baseColor: cfg.colors.turret,
         hitbox: built.hitbox,
         hp: cfg.turretHealth,
         maxHp: cfg.turretHealth,
@@ -933,6 +952,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       turrets,
       buoyancy: VESSEL_BUOYANCY.battleship,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats,
       extraGeos,
       isArticulatedFleet: true,
@@ -1023,6 +1043,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       bodyGroup,
       propPivot,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats: m.allMaterials,
       extraGeos,
       isArticulatedFleet: true,
@@ -1117,6 +1138,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       flame,
       burnerMat,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats,
       extraGeos,
       isArticulatedFleet: true,
@@ -1250,13 +1272,14 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       mainRotor,
       tailRotor,
       flashMaterials: m.flashMaterials,
+      baseColors: m.baseColors,
       extraMats,
       extraGeos,
       isArticulatedFleet: true,
     };
   }
 
-  function createFleetModel(typeId, cfg, enemyId) {
+  function buildFleetModel(typeId, cfg, enemyId) {
     switch (typeId) {
       case 'speedboat': return buildSpeedboat(cfg, enemyId);
       case 'landing_craft': return buildLandingCraft(cfg, enemyId);
@@ -1271,23 +1294,198 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     }
   }
 
+  function createFleetModel(typeId, cfg, enemyId) {
+    const list = pool.get(typeId);
+    while (list && list.length > 0) {
+      const pooled = list.pop();
+      if (pooled._qualityId === activeQualityId) {
+        pooled.root.name = `${typeId}_${enemyId}`;
+        return pooled;
+      }
+      disposeFleetInstance(pooled);
+    }
+
+    const model = buildFleetModel(typeId, cfg, enemyId);
+    if (model) {
+      model.typeId = typeId;
+      model._qualityId = activeQualityId;
+    }
+    return model;
+  }
+
+  function releaseFleetInstance(model) {
+    if (!model || !model.isArticulatedFleet) return;
+    if (model._qualityId !== activeQualityId || !model.typeId) {
+      disposeFleetInstance(model);
+      return;
+    }
+    let list = pool.get(model.typeId);
+    if (!list) {
+      list = [];
+      pool.set(model.typeId, list);
+    }
+    if (list.length >= MAX_POOL_PER_TYPE) {
+      disposeFleetInstance(model);
+      return;
+    }
+
+    model.root.position.set(0, 0, 0);
+    model.root.rotation.set(0, 0, 0);
+    model.root.scale.set(1, 1, 1);
+
+    if (model.flashMaterials) {
+      for (let i = 0; i < model.flashMaterials.length; i++) {
+        const mat = model.flashMaterials[i];
+        mat.emissive.setHex(0x000000);
+        mat.emissiveIntensity = 0;
+        if (model.baseColors && model.baseColors[i] !== undefined) {
+          mat.color.setHex(model.baseColors[i]);
+        }
+      }
+    }
+    if (model._cachedHealthBar) {
+      model._cachedHealthBar.setRatio(1);
+    }
+    if (model._cachedHitbox) {
+      model._cachedHitbox.visible = true;
+    }
+    if (model.hullGroup) {
+      model.hullGroup.position.set(0, 0, 0);
+      model.hullGroup.rotation.set(0, 0, 0);
+    }
+    if (model.bodyGroup) {
+      model.bodyGroup.position.set(0, 0, 0);
+      model.bodyGroup.rotation.set(0, 0, 0);
+    }
+    if (model.radarBar) {
+      model.radarBar.rotation.y = 0;
+    }
+    if (model.rampPivot) {
+      model.rampPivot.rotation.x = 0;
+    }
+    if (model.flame) {
+      model.flame.scale.set(1, 1, 1);
+    }
+    if (model.mainRotor) {
+      model.mainRotor.rotation.y = 0;
+    }
+    if (model.tailRotor) {
+      model.tailRotor.rotation.x = 0;
+    }
+    if (model.propPivot) {
+      model.propPivot.rotation.z = 0;
+    }
+    if (model.deckTurrets) {
+      for (const dtObj of model.deckTurrets) {
+        dtObj.pivot.rotation.y = 0;
+        dtObj.recoil = 0;
+        if (dtObj.recoilGroup) {
+          dtObj.recoilGroup.position.z = dtObj.baseRecoilZ;
+        }
+        dtObj.flashTimer = 0;
+        if (dtObj.muzzleFlash) {
+          dtObj.muzzleFlash.visible = false;
+        }
+      }
+    }
+    if (model.turrets) {
+      for (const t of model.turrets) {
+        t.hp = t.maxHp;
+        t.destroyed = false;
+        if (t.hitbox) t.hitbox.visible = true;
+        if (t.mat) {
+          t.mat.color.setHex(t.baseColor);
+          t.mat.emissive.setHex(0x000000);
+          t.mat.emissiveIntensity = 0;
+        }
+        t.pivot.rotation.y = 0;
+        t.recoil = 0;
+        if (t.recoilGroup) {
+          t.recoilGroup.position.z = t.baseRecoilZ;
+        }
+        t.flashTimer = 0;
+        if (t.muzzleFlash) {
+          t.muzzleFlash.visible = false;
+        }
+        t.fireCooldown = 1.0 + t.index * 0.75;
+        if (t.barrels) {
+          for (const b of t.barrels) {
+            b.rotation.x = Math.PI / 2;
+          }
+        }
+        if (t.healthBar) {
+          t.healthBar.setRatio(1);
+        }
+      }
+    }
+
+    list.push(model);
+  }
+
   function disposeFleetInstance(model) {
     if (!model || !model.isArticulatedFleet) return;
-    if (model.extraGeos) {
-      for (const g of model.extraGeos) g.dispose();
+    const geoSet = new Set();
+    if (model.root) {
+      model.root.traverse((obj) => {
+        if (obj.geometry) geoSet.add(obj.geometry);
+      });
     }
+    if (model.extraGeos) {
+      for (const g of model.extraGeos) {
+        if (g) geoSet.add(g);
+      }
+    }
+    if (model._cachedHitbox && model._cachedHitbox.geometry) {
+      geoSet.add(model._cachedHitbox.geometry);
+    }
+    if (model._cachedHealthBar) {
+      if (model._cachedHealthBar.bgGeo) geoSet.add(model._cachedHealthBar.bgGeo);
+      if (model._cachedHealthBar.fillGeo) geoSet.add(model._cachedHealthBar.fillGeo);
+    }
+    if (model.turrets) {
+      for (const t of model.turrets) {
+        if (t.hitbox && t.hitbox.geometry) geoSet.add(t.hitbox.geometry);
+        if (t.healthBar) {
+          if (t.healthBar.bgGeo) geoSet.add(t.healthBar.bgGeo);
+          if (t.healthBar.fillGeo) geoSet.add(t.healthBar.fillGeo);
+        }
+      }
+    }
+    for (const g of geoSet) {
+      g.dispose();
+    }
+
     if (model.extraMats) {
       for (const mat of model.extraMats) mat.dispose();
+    }
+    if (model._cachedHitbox && model._cachedHitbox.material) {
+      model._cachedHitbox.material.dispose();
+    }
+    if (model._cachedHealthBar) {
+      if (model._cachedHealthBar.bgMat) model._cachedHealthBar.bgMat.dispose();
+      if (model._cachedHealthBar.fillMat) model._cachedHealthBar.fillMat.dispose();
+    }
+    if (model.turrets) {
+      for (const t of model.turrets) {
+        if (t.mat) t.mat.dispose();
+        if (t.hitbox && t.hitbox.material) t.hitbox.material.dispose();
+        if (t.healthBar) {
+          if (t.healthBar.bgMat) t.healthBar.bgMat.dispose();
+          if (t.healthBar.fillMat) t.healthBar.fillMat.dispose();
+        }
+      }
     }
   }
 
   function dispose() {
+    clearPool();
     disposeTexCache();
     sharedRotorBlur.dispose();
   }
 
   return {
     createFleetModel,
+    releaseFleetInstance,
     disposeFleetInstance,
     applyQuality,
     dispose,

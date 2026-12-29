@@ -107,6 +107,20 @@ export function createPlayerTurret() {
   pintle.castShadow = true;
   tripodGroup.add(pintle);
 
+  // Horizontal tripod spreader cross-braces + low sandbag collar ring for solid deck grounding
+  const braceGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
+  for (let i = 0; i < legSpecs.length; i++) {
+    const a = new THREE.Vector3(...legSpecs[i].foot).multiplyScalar(0.55);
+    const b = new THREE.Vector3(...legSpecs[(i + 1) % legSpecs.length].foot).multiplyScalar(0.55);
+    const dir = new THREE.Vector3().subVectors(b, a);
+    const brace = new THREE.Mesh(braceGeo, darkSteelMat);
+    brace.scale.y = dir.length() / 0.72;
+    brace.position.copy(a).addScaledVector(dir, 0.5);
+    brace.position.y = hubY * 0.42;
+    brace.quaternion.setFromUnitVectors(upVec, dir.clone().normalize());
+    tripodGroup.add(brace);
+  }
+
   root.add(tripodGroup);
 
   // Nested pivots for free-cursor aiming (unchanged hierarchy!)
@@ -171,6 +185,15 @@ export function createPlayerTurret() {
   const sightDot = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), sightGlassMat);
   sightDot.position.set(0, 0.26, 0.24);
   recoilGroup.add(sightDot);
+
+  // Tactical top picatinny rail & compact optic housing offset cleanly off center sightline
+  const opticRail = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.024, 0.34), darkSteelMat);
+  opticRail.position.set(0, 0.135, 0.12);
+  recoilGroup.add(opticRail);
+  const opticTube = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.18, 10), darkSteelMat);
+  opticTube.rotation.x = Math.PI / 2;
+  opticTube.position.set(0.095, 0.22, 0.12);
+  recoilGroup.add(opticTube);
 
   // Split angled heavy armor gun shields flanking the barrels
   for (const side of [-1, 1]) {
@@ -255,7 +278,11 @@ export function createPlayerTurret() {
     ammoCan.receiveShadow = true;
     unit.add(ammoCan);
 
-    // Linked brass rounds arcing into the feed tray
+    // Linked brass rounds arcing into the feed tray + armored feed chute guide
+    const feedChute = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.16), darkSteelMat);
+    feedChute.position.set(side * 0.16, 0.06, -0.16);
+    feedChute.rotation.z = side * -0.28;
+    unit.add(feedChute);
     for (let r = 0; r < 4; r++) {
       const round = new THREE.Mesh(
         new THREE.CylinderGeometry(0.013, 0.013, 0.11, 6),
@@ -296,7 +323,15 @@ export function createPlayerTurret() {
     barrel.castShadow = true;
     unit.add(barrel);
 
-    // Flared slotted flash hider / muzzle brake
+    // Flared slotted flash hider / muzzle brake + collar ring
+    const muzzleCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.056, 0.056, 0.05, 10),
+      darkSteelMat,
+    );
+    muzzleCollar.rotation.x = Math.PI / 2;
+    muzzleCollar.position.set(0, 0.02, -1.87);
+    unit.add(muzzleCollar);
+
     const muzzle = new THREE.Mesh(
       new THREE.CylinderGeometry(0.068, 0.048, 0.19, 10),
       mMat,
@@ -365,6 +400,8 @@ export function createPlayerTurret() {
     sightStem.visible = !showPack;
     sightRing.visible = !showPack;
     sightDot.visible = !showPack;
+    opticRail.visible = !showPack;
+    opticTube.visible = !showPack;
   }
 
   function applyPBR(textureLib) {

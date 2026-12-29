@@ -61,6 +61,10 @@ export function createCombatSystem({
   const rightAxis = new THREE.Vector3();
   const upAxis = new THREE.Vector3();
   const glowColor = new THREE.Color(getWeapon().barrelGlowColor);
+  const reducedMotionQuery = typeof window !== 'undefined' && window.matchMedia
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null;
+  let swayPhase = 0;
 
   let targetYaw = 0;
   let targetPitch = 0;
@@ -273,6 +277,7 @@ export function createCombatSystem({
     if (hitEnemyId !== null && enemies) {
       enemies.damageEnemy(hitEnemyId, weapon.damage, endPoint, {
         damageType: 'bullet',
+        weaponId: weapon.id,
         turretIndex: hitTurretIndex,
       });
     }
@@ -291,6 +296,7 @@ export function createCombatSystem({
       onHit({
         type: hitType,
         enemyId: hitEnemyId,
+        turretIndex: hitTurretIndex,
         point: endPoint,
         normal: hitNormal,
         damage: weapon.damage,
@@ -317,7 +323,16 @@ export function createCombatSystem({
 
   function updateBarrelVisuals(dt, weapon) {
     recoilOffset = Math.max(0, recoilOffset - recoilOffset * Math.min(1, weapon.recoilRecovery * dt));
-    turret.recoilGroup.position.z = recoilOffset;
+    const reducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+    let swayX = 0;
+    let swayY = 0;
+    if (enabled && !reducedMotion) {
+      swayPhase += dt * (zooming ? 1.15 : 1.85);
+      const amp = zooming ? 0.0025 : 0.007;
+      swayX = Math.sin(swayPhase * 0.8) * amp;
+      swayY = Math.sin(swayPhase * 1.6) * amp * 0.65;
+    }
+    turret.recoilGroup.position.set(swayX, swayY, recoilOffset);
 
     if (turret.gunUnits) {
       const recovery = Math.max(weapon.recoilRecovery, TWIN_TURRET_CONFIG.recoilRecovery);
