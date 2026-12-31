@@ -40,6 +40,15 @@ export const WATER_QUALITY = {
     segmentsX: 112,
     segmentsZ: 68,
   },
+  ultra: {
+    waveCount: 8,
+    planarReflection: true,
+    reflectionScale: 0.85,
+    reflectionStrength: 0.66,
+    distortionStrength: 0.032,
+    segmentsX: 144,
+    segmentsZ: 88,
+  },
 };
 
 export const WATER_COLORS = {

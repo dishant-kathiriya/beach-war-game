@@ -246,7 +246,7 @@ export function createWaveSystem({
     phase = 'fighting';
     spawnQueue = buildSpawnQueue(wave);
     spawnInterval = getActiveSpawnInterval(wave);
-    spawnTimer = 0.55;
+    spawnTimer = 0;
     breakTimeLeft = 0;
 
     const bossId = getBossForWave(wave);
@@ -277,6 +277,45 @@ export function createWaveSystem({
     bonusPaidForWave = 0;
     lastBonus = 0;
     startWave(1);
+    return true;
+  }
+
+  function startTestWave() {
+    activeLevel = null;
+    wave = 1;
+    maxWave = 1;
+    phase = 'fighting';
+    laneCursor = 0;
+    bonusPaidForWave = 0;
+    lastBonus = 0;
+    spawnInterval = 0.15;
+    spawnTimer = 0;
+    breakTimeLeft = 0;
+    spawnQueue = [
+      { typeId: 'rifle_soldier', laneX: -6 },
+      { typeId: 'rifle_soldier', laneX: 0 },
+      { typeId: 'rifle_soldier', laneX: 6 },
+      { typeId: 'heavy_gunner', laneX: -3 },
+      { typeId: 'tank', laneX: 6 },
+      { typeId: 'dogfighter', laneX: 0 },
+      { typeId: 'helicopter', laneX: 0 },
+      { typeId: 'speedboat', laneX: -10 },
+    ];
+    showBanner('TEST WAVE · SHOWCASE');
+
+    if (onWaveStart) {
+      onWaveStart({
+        wave: 1,
+        maxWave: 1,
+        campaign: null,
+        level: null,
+        isBossWave: false,
+        bossId: null,
+        bossAvailable: false,
+        budget: 0,
+        isTestWave: true,
+      });
+    }
     return true;
   }
 
@@ -359,9 +398,12 @@ export function createWaveSystem({
     if (spawnQueue.length > 0) {
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
-        const nextType = spawnQueue.shift();
-        const laneX = WAVE_CONFIG.lanes[laneCursor % WAVE_CONFIG.lanes.length];
-        laneCursor += 1;
+        const nextEntry = spawnQueue.shift();
+        const isObj = typeof nextEntry === 'object' && nextEntry !== null;
+        const nextType = isObj ? nextEntry.typeId : nextEntry;
+        const laneX = isObj && nextEntry.laneX !== undefined
+          ? nextEntry.laneX
+          : WAVE_CONFIG.lanes[laneCursor++ % WAVE_CONFIG.lanes.length];
 
         if (enemies.spawnEnemy) {
           enemies.spawnEnemy(nextType, {
@@ -423,6 +465,7 @@ export function createWaveSystem({
     update,
     startWave,
     startLevel,
+    startTestWave,
     stopToMenu,
     startNextWaveEarly,
     forceClearWave,

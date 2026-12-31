@@ -5,6 +5,9 @@ export const FLEET_QUALITY = {
     anisotropy: 1,
     castShadow: false,
     receiveShadow: false,
+    rotorBlur: false,
+    secondaryDetail: false,
+    wakeIntervalScale: 2.0,
     envMapIntensity: 0.25,
   },
   medium: {
@@ -13,6 +16,9 @@ export const FLEET_QUALITY = {
     anisotropy: 4,
     castShadow: true,
     receiveShadow: true,
+    rotorBlur: true,
+    secondaryDetail: true,
+    wakeIntervalScale: 1.15,
     envMapIntensity: 0.48,
   },
   high: {
@@ -21,7 +27,21 @@ export const FLEET_QUALITY = {
     anisotropy: 8,
     castShadow: true,
     receiveShadow: true,
+    rotorBlur: true,
+    secondaryDetail: true,
+    wakeIntervalScale: 0.9,
     envMapIntensity: 0.72,
+  },
+  ultra: {
+    textureSize: 1024,
+    useNormalMaps: true,
+    anisotropy: 16,
+    castShadow: true,
+    receiveShadow: true,
+    rotorBlur: true,
+    secondaryDetail: true,
+    wakeIntervalScale: 0.75,
+    envMapIntensity: 0.86,
   },
 };
 

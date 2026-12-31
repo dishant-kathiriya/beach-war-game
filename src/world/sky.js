@@ -120,13 +120,13 @@ export function createSky() {
             vec3 cCol = mix(uCloudShadowColor, uCloudLitColor, 0.5 + 0.5 * sunAmount);
             color = mix(color, cCol, streak * 0.32);
           } else {
-            // Medium (8) / High (16) ray-marched volumetric cloud slab
+            // Medium (8) / High (16) / Ultra (24) ray-marched volumetric cloud slab
             float transmittance = 1.0;
             vec3 cloudAccum = vec3(0.0);
             float elevFade = smoothstep(0.06, 0.2, dir.y) * smoothstep(0.92, 0.42, dir.y);
             float stepSize = 1.0 / float(uCloudSteps);
 
-            for (int i = 0; i < 16; i++) {
+            for (int i = 0; i < 24; i++) {
               if (i >= uCloudSteps) break;
               float layerT = (float(i) + 0.5) * stepSize;
               float h = mix(0.9, 1.45, layerT);
@@ -176,6 +176,25 @@ export function createSky() {
     material.uniforms.uVaporStrength.value = q.vaporStrength;
   }
 
+  function applyTheme(theme) {
+    if (!theme) return;
+    if (theme.sky) {
+      material.uniforms.uZenithColor.value.setHex(theme.sky.zenithColor);
+      material.uniforms.uMidColor.value.setHex(theme.sky.midColor);
+      material.uniforms.uHorizonColor.value.setHex(theme.sky.horizonColor);
+      material.uniforms.uSunGlowColor.value.setHex(theme.sky.sunGlowColor);
+      material.uniforms.uSunCoreColor.value.setHex(theme.sky.sunCoreColor);
+    }
+    if (theme.sun && theme.sun.position) {
+      material.uniforms.uSunDirection.value.set(...theme.sun.position).normalize();
+    }
+    if (theme.cloud) {
+      material.uniforms.uCloudLitColor.value.setHex(theme.cloud.litColor);
+      material.uniforms.uCloudShadowColor.value.setHex(theme.cloud.shadowColor);
+      material.uniforms.uVaporColor.value.setHex(theme.cloud.vaporColor);
+    }
+  }
+
   function setDirectOutput(direct) {
     material.uniforms.uDirectOutput.value = direct ? 1.0 : 0.0;
   }
@@ -184,5 +203,5 @@ export function createSky() {
     material.uniforms.uTime.value = elapsed;
   }
 
-  return { mesh, applyQuality, setDirectOutput, update };
+  return { mesh, applyQuality, applyTheme, setDirectOutput, update };
 }

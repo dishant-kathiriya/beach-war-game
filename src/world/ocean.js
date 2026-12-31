@@ -219,14 +219,17 @@ function createOceanShader(hasReflector) {
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // Shallow turquoise near shore -> rich slate-navy offshore
+        // Shallow turquoise-emerald near shore -> rich slate-navy offshore with subtle depth scatter
         float nearShoreZ = uCenterZ + uDepth * 0.5;
-        float distFromShore = clamp((nearShoreZ - vWorldPos.z) / (uDepth * 0.38), 0.0, 1.0);
-        vec3 baseCol = mix(uShallowColor, uDeepColor, pow(distFromShore, 0.85));
+        float distFromShore = clamp((nearShoreZ - vWorldPos.z) / (uDepth * 0.36), 0.0, 1.0);
+        float shallowMask = 1.0 - smoothstep(0.0, 0.22, distFromShore);
+        vec3 shallowTint = mix(uShallowColor, uShallowColor * 1.18 + vec3(0.02, 0.05, 0.04), shallowMask);
+        vec3 baseCol = mix(shallowTint, uDeepColor, pow(distFromShore, 0.82));
 
-        // Diffuse lighting from low golden sun
+        // Diffuse lighting + subtle subsurface wave crest glow when backlit by low sun
         float diff = max(dot(N, L), 0.0);
-        vec3 col = baseCol * (0.55 + diff * 0.58);
+        float backScatter = pow(max(dot(V, -L + vec3(0.0, 0.35, 0.0)), 0.0), 3.0) * (0.25 + 0.75 * vCrest);
+        vec3 col = baseCol * (0.56 + diff * 0.58) + uShallowColor * backScatter * 0.24;
 
         // Crisp Schlick Fresnel
         float ndv = clamp(dot(N, V), 0.0, 1.0);
@@ -236,26 +239,32 @@ function createOceanShader(hasReflector) {
           vec4 projUv = vReflUv;
           projUv.xy += N.xz * uDistortionStrength * projUv.w;
           vec3 reflCol = texture2DProj(tDiffuse, projUv).rgb * color;
-          float reflMix = clamp(fresnel * uReflectionStrength, 0.0, 0.74);
+          float reflMix = clamp(fresnel * uReflectionStrength, 0.0, 0.76);
           col = mix(col, reflCol, reflMix);
         ` : /* glsl */ `
           // Low tier: cheap sky-gradient Fresnel tint without extra render pass
-          col = mix(col, mix(uFogColor, uSunColor, 0.38), fresnel * 0.36);
+          col = mix(col, mix(uFogColor, uSunColor, 0.38), fresnel * 0.38);
         `}
 
         // Golden sunset specular sun path
         vec3 H = normalize(L + V);
-        float specTight = pow(max(dot(N, H), 0.0), 210.0) * 1.55;
-        float specBroad = pow(max(dot(N, H), 0.0), 26.0) * 0.28;
+        float specTight = pow(max(dot(N, H), 0.0), 220.0) * 1.6;
+        float specBroad = pow(max(dot(N, H), 0.0), 28.0) * 0.28;
         col += uSunColor * (specTight + specBroad);
 
-        // Lacy animated shoreline surf bands + crest foam
+        // Multi-band lacy shoreline surf interaction + breaking wave crest foam
         float shoreDist = abs(vWorldPos.z - uShorelineZ);
-        float surfBand = smoothstep(5.8, 0.6, shoreDist);
-        float surfRipple = sin(vWorldPos.z * 1.8 - uTime * 2.1 + waveNoise(vWorldPos.xz * 0.35) * 4.5);
-        float shoreFoam = surfBand * smoothstep(0.15, 0.82, surfRipple * 0.5 + 0.5) * 0.68;
-        float crestFoam = vCrest * smoothstep(0.32, 0.76, waveNoise(vWorldPos.xz * 0.55 + uTime * 0.2)) * 0.42;
-        col = mix(col, uFoamColor, clamp(shoreFoam + crestFoam, 0.0, 0.78));
+        float surfBand = smoothstep(7.2, 0.5, shoreDist);
+        float foamNoise = waveNoise(vWorldPos.xz * 0.42 + vec2(uTime * 0.14, -uTime * 0.22));
+        float foamLace = waveNoise(vWorldPos.xz * 1.15 - vec2(uTime * 0.09, uTime * 0.18));
+        float surfWaveA = sin(vWorldPos.z * 1.55 - uTime * 2.15 + foamNoise * 4.2);
+        float surfWaveB = sin(vWorldPos.z * 2.7 - uTime * 2.95 - foamLace * 3.1);
+        float shoreFoam = surfBand * (
+          smoothstep(0.18, 0.85, surfWaveA * 0.5 + 0.5) * 0.62 +
+          smoothstep(0.38, 0.9, surfWaveB * 0.5 + 0.5) * 0.36
+        ) * smoothstep(0.24, 0.72, foamNoise * 0.6 + foamLace * 0.4);
+        float crestFoam = vCrest * smoothstep(0.34, 0.76, foamNoise * 0.55 + foamLace * 0.45) * 0.46;
+        col = mix(col, uFoamColor, clamp(shoreFoam + crestFoam, 0.0, 0.84));
 
         // Match scene horizon fog
         float fogDist = length(vWorldPos - cameraPosition);
@@ -291,10 +300,29 @@ export function createOcean() {
   let activeWaveCount = WATER_QUALITY.medium.waveCount;
   let lastElapsed = 0;
   let currentQualityId = 'medium';
+  let currentTheme = null;
   let directOutput = true;
   let visualLowMesh = null;
   let reflector = null;
   let currentVisualGeo = null;
+
+  function applyThemeToMat(mat) {
+    if (!mat || !mat.uniforms || !currentTheme) return;
+    if (currentTheme.water) {
+      mat.uniforms.uShallowColor.value.setHex(currentTheme.water.shallow);
+      mat.uniforms.uDeepColor.value.setHex(currentTheme.water.deep);
+      mat.uniforms.uFoamColor.value.setHex(currentTheme.water.foam);
+      mat.uniforms.uSunColor.value.setHex(currentTheme.water.sunSpecular);
+    }
+    if (currentTheme.fog) {
+      mat.uniforms.uFogColor.value.setHex(currentTheme.fog.color);
+      mat.uniforms.uFogNear.value = currentTheme.fog.near;
+      mat.uniforms.uFogFar.value = currentTheme.fog.far;
+    }
+    if (currentTheme.sun && currentTheme.sun.position) {
+      mat.uniforms.uSunDir.value.set(...currentTheme.sun.position).normalize();
+    }
+  }
 
   function disposeVisuals() {
     if (visualLowMesh) {
@@ -343,6 +371,7 @@ export function createOcean() {
       reflector.material.uniforms.uDistortionStrength.value = q.distortionStrength;
       reflector.material.uniforms.uTime.value = lastElapsed;
       reflector.material.uniforms.uDirectOutput.value = directOutput ? 1.0 : 0.0;
+      applyThemeToMat(reflector.material);
       group.add(reflector);
     } else {
       const shader = createOceanShader(false);
@@ -354,6 +383,7 @@ export function createOcean() {
       mat.uniforms.uWaveCount.value = q.waveCount;
       mat.uniforms.uTime.value = lastElapsed;
       mat.uniforms.uDirectOutput.value = directOutput ? 1.0 : 0.0;
+      applyThemeToMat(mat);
       visualLowMesh = new THREE.Mesh(currentVisualGeo, mat);
       visualLowMesh.name = 'OceanLowGerstner';
       visualLowMesh.rotation.x = -Math.PI / 2;
@@ -398,6 +428,12 @@ export function createOcean() {
     }
   }
 
+  function applyTheme(theme) {
+    currentTheme = theme || null;
+    if (reflector) applyThemeToMat(reflector.material);
+    if (visualLowMesh) applyThemeToMat(visualLowMesh.material);
+  }
+
   applyQuality('medium');
 
   return {
@@ -406,6 +442,7 @@ export function createOcean() {
     getWaterHeight,
     getWaterNormal,
     applyQuality,
+    applyTheme,
     setDirectOutput,
     onResize,
     update,

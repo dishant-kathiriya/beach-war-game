@@ -44,7 +44,7 @@ export function createMenusUI({
             <button type="button" class="menu-danger-btn" id="menu-reset-btn">Reset Progress</button>
           </div>
 
-          <div class="menu-slice-note">Playable now: Campaign 1 · Levels 1–3 · Save stored in browser</div>
+          <div class="menu-slice-note">All 25 Campaigns · Levels 1–11 (Special Boss unlocks after Level 10) · Save stored in browser</div>
         </div>
       </div>
     </div>
@@ -133,12 +133,11 @@ export function createMenusUI({
 
     for (const c of allCampaigns) {
       const unlocked = c.number <= data.unlocked.maxCampaign;
-      const canOpen = c.playable || unlocked;
       const clearedInC = Array.isArray(data.cleared[c.number]) ? data.cleared[c.number].length : 0;
 
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = `campaign-card${c.playable ? ' is-playable' : ''}${!canOpen ? ' is-locked' : ''}`;
+      card.className = `campaign-card${unlocked ? ' is-playable' : ' is-locked'}`;
       card.dataset.campaign = String(c.number);
 
       card.innerHTML = `
@@ -153,7 +152,7 @@ export function createMenusUI({
           <div class="campaign-meta">HP/DMG ${c.difficultyMult.toFixed(2)}× · Reward ${c.rewardMult.toFixed(2)}×</div>
           <div class="campaign-footer">
             <span>${clearedInC}/${CAMPAIGN_CONFIG.standardLevels + 1} cleared</span>
-            <span class="campaign-status">${c.playable ? 'PLAYABLE' : 'PREVIEW'}</span>
+            <span class="campaign-status">${unlocked ? 'UNLOCKED' : 'LOCKED'}</span>
           </div>
         </div>
       `;
@@ -201,7 +200,6 @@ export function createMenusUI({
       let statusLabel = 'LOCKED';
       if (cleared) statusLabel = 'CLEARED';
       else if (canLaunch) statusLabel = 'PLAY';
-      else if (!lvl.playable) statusLabel = 'NEXT SLICE';
 
       card.innerHTML = `
         <div class="level-card-top">
@@ -259,7 +257,7 @@ export function createMenusUI({
   }
 
   overlay.querySelector('#menu-play-btn').addEventListener('click', () => {
-    selectedCampaign = 1;
+    selectedCampaign = save.getData().unlocked.maxCampaign || 1;
     setScreen('levels');
   });
 

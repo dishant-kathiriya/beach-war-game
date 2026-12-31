@@ -4,7 +4,6 @@ import { AIM_CONFIG, EFFECTS_CONFIG, UPGRADE_CONFIG, WEAPONS } from '../data/wea
 import { TWIN_TURRET_CONFIG } from '../data/models.js';
 
 const LOCAL_FORWARD = new THREE.Vector3(0, 0, -1);
-const LOCAL_MUZZLE_OFFSET = new THREE.Vector3(0, TWIN_TURRET_CONFIG.mountY + 0.02, TWIN_TURRET_CONFIG.muzzleZ);
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function createCombatSystem({
@@ -19,6 +18,7 @@ export function createCombatSystem({
   onHit,
   onShot,
   onReload,
+  initialAutoFire = true,
 }) {
   const baseFov = SCENE_CONFIG.camera.fov;
   const raycaster = new THREE.Raycaster();
@@ -35,15 +35,20 @@ export function createCombatSystem({
   let enabled = true;
   let enableGuardTimer = 0;
   let ammo = getWeapon().ammoCapacity;
-  let heat = 0;
-  let overheated = false;
+  const heat = 0;
+  const overheated = false;
   let reloading = false;
   let reloadTimer = 0;
   let fireCooldown = 0;
   let firing = false;
+  let autoFire = Boolean(initialAutoFire);
   let zooming = false;
   let recoilOffset = 0;
-  const barrelRecoils = turret.gunUnits ? turret.gunUnits.map(() => 0) : [];
+  let cameraKick = 0;
+  let rotarySpin = 0;
+  let boltKick = 0;
+  let switchAnim = 0;
+  const barrelRecoils = [0, 0];
   let nextBarrelIndex = 0;
   let crosshairRecoil = 0;
   let clamped = false;
@@ -54,8 +59,13 @@ export function createCombatSystem({
   const pivotWorldPos = new THREE.Vector3();
   const muzzleWorldPos = new THREE.Vector3();
   const muzzleSteadyPos = new THREE.Vector3();
+  const ejectWorldPos = new THREE.Vector3();
   const muzzleDir = new THREE.Vector3();
+  const convergeDir = new THREE.Vector3();
+  const aimWorldTarget = new THREE.Vector3();
   const shotDir = new THREE.Vector3();
+  const fallbackEndPoint = new THREE.Vector3();
+  const hitNormalVec = new THREE.Vector3();
   const barrelQuat = new THREE.Quaternion();
   const screenPos = new THREE.Vector3();
   const rightAxis = new THREE.Vector3();
@@ -65,6 +75,21 @@ export function createCombatSystem({
     ? window.matchMedia('(prefers-reduced-motion: reduce)')
     : null;
   let swayPhase = 0;
+  let beltPhase = 0;
+  let beltFeedEnergy = 0;
+
+  const heatedMaterials = (() => {
+    if (Array.isArray(turret.heatedMaterials) && turret.heatedMaterials.length > 0) {
+      return Array.from(new Set(turret.heatedMaterials));
+    }
+    const unique = new Set();
+    if (Array.isArray(turret.heatedParts)) {
+      for (const part of turret.heatedParts) {
+        if (part && part.material) unique.add(part.material);
+      }
+    }
+    return Array.from(unique);
+  })();
 
   let targetYaw = 0;
   let targetPitch = 0;
@@ -102,13 +127,19 @@ export function createCombatSystem({
     if (onReload) onReload();
   }
 
-  function syncWeapon({ refillAmmo = true } = {}) {
+  function syncWeapon({ refillAmmo = true, switched = false } = {}) {
     const weapon = getWeapon();
     glowColor.setHex(weapon.barrelGlowColor);
     reloading = false;
     reloadTimer = 0;
-    overheated = false;
     fireCooldown = 0;
+    if (switched) {
+      switchAnim = 1.0;
+      barrelRecoils[0] = 0;
+      barrelRecoils[1] = 0;
+      recoilOffset = 0;
+      beltFeedEnergy = 0;
+    }
     if (refillAmmo) {
       ammo = weapon.ammoCapacity;
     } else {
@@ -205,7 +236,17 @@ export function createCombatSystem({
 
     turret.pitchPivot.getWorldQuaternion(barrelQuat);
     muzzleDir.copy(LOCAL_FORWARD).applyQuaternion(barrelQuat).normalize();
-    muzzleSteadyPos.copy(LOCAL_MUZZLE_OFFSET).applyMatrix4(turret.pitchPivot.matrixWorld);
+    if (turret.muzzleAnchors && turret.muzzleAnchors.length >= 2) {
+      muzzleSteadyPos
+        .copy(turret.muzzleAnchors[0].position)
+        .add(turret.muzzleAnchors[1].position)
+        .multiplyScalar(0.5);
+    } else if (turret.muzzleAnchor) {
+      muzzleSteadyPos.copy(turret.muzzleAnchor.position);
+    } else {
+      muzzleSteadyPos.set(0, TWIN_TURRET_CONFIG.mountY + 0.02, TWIN_TURRET_CONFIG.muzzleZ);
+    }
+    muzzleSteadyPos.applyMatrix4(turret.pitchPivot.matrixWorld);
 
     raycaster.set(muzzleSteadyPos, muzzleDir);
     raycaster.far = weapon.maxRange;
@@ -214,9 +255,15 @@ export function createCombatSystem({
 
     if (aimHits.length > 0) {
       screenPos.copy(aimHits[0].point);
+      if (aimHits[0].distance >= 4) {
+        aimWorldTarget.copy(aimHits[0].point);
+      } else {
+        aimWorldTarget.copy(muzzleSteadyPos).addScaledVector(muzzleDir, 12);
+      }
       targetOnEnemy = aimHits[0].object.userData?.enemyId !== undefined;
     } else {
       screenPos.copy(muzzleSteadyPos).addScaledVector(muzzleDir, AIM_CONFIG.defaultTargetDistance);
+      aimWorldTarget.copy(muzzleSteadyPos).addScaledVector(muzzleDir, weapon.maxRange);
       targetOnEnemy = false;
     }
 
@@ -233,14 +280,18 @@ export function createCombatSystem({
     nextBarrelIndex = (nextBarrelIndex + 1) % anchors.length;
     anchors[barrelIndex].getWorldPosition(muzzleWorldPos);
 
-    const spread = weapon.baseSpread + heat * weapon.heatSpreadBonus;
-    rightAxis.crossVectors(muzzleDir, UP).normalize();
-    upAxis.crossVectors(rightAxis, muzzleDir).normalize();
+    const spread = weapon.baseSpread;
+    convergeDir.subVectors(aimWorldTarget, muzzleWorldPos).normalize();
+    if (convergeDir.dot(muzzleDir) < 0.85) {
+      convergeDir.copy(muzzleDir);
+    }
+    rightAxis.crossVectors(convergeDir, UP).normalize();
+    upAxis.crossVectors(rightAxis, convergeDir).normalize();
     const angle = Math.random() * Math.PI * 2;
     const radius = Math.random() * spread;
 
     shotDir
-      .copy(muzzleDir)
+      .copy(convergeDir)
       .addScaledVector(rightAxis, Math.cos(angle) * radius)
       .addScaledVector(upAxis, Math.sin(angle) * radius)
       .normalize();
@@ -265,13 +316,13 @@ export function createCombatSystem({
         hitTurretIndex = hit.object.userData.turretIndex;
       }
       if (hit.face) {
-        hitNormal = hit.face.normal
-          .clone()
+        hitNormal = hitNormalVec
+          .copy(hit.face.normal)
           .transformDirection(hit.object.matrixWorld)
           .normalize();
       }
     } else {
-      endPoint = muzzleWorldPos.clone().addScaledVector(shotDir, weapon.maxRange);
+      endPoint = fallbackEndPoint.copy(muzzleWorldPos).addScaledVector(shotDir, weapon.maxRange);
     }
 
     if (hitEnemyId !== null && enemies) {
@@ -282,6 +333,13 @@ export function createCombatSystem({
       });
     }
 
+    let ejectPos = null;
+    const ejectAnchors = turret.ejectionAnchors;
+    if (ejectAnchors && ejectAnchors.length > 0) {
+      ejectAnchors[barrelIndex % ejectAnchors.length].getWorldPosition(ejectWorldPos);
+      ejectPos = ejectWorldPos;
+    }
+
     projectiles.spawnShot({
       start: muzzleWorldPos,
       end: endPoint,
@@ -290,6 +348,7 @@ export function createCombatSystem({
       hitNormal,
       weapon,
       barrelIndex,
+      ejectPos,
     });
 
     if (onHit) {
@@ -305,15 +364,12 @@ export function createCombatSystem({
     if (onShot) onShot(weapon.id);
 
     ammo -= 1;
-    heat = Math.min(weapon.maxHeat, heat + weapon.heatPerShot);
-    if (heat >= weapon.maxHeat) {
-      overheated = true;
-    }
 
     recoilOffset = weapon.recoilKick * 0.38;
-    if (barrelRecoils.length > barrelIndex) {
-      barrelRecoils[barrelIndex] = Math.max(TWIN_TURRET_CONFIG.recoilKick, weapon.recoilKick * 1.15);
-    }
+    cameraKick = Math.min(0.065, cameraKick + weapon.recoilKick * 0.24);
+    boltKick = 1.0;
+    const kickIdx = barrelIndex % barrelRecoils.length;
+    barrelRecoils[kickIdx] = Math.max(TWIN_TURRET_CONFIG.recoilKick, weapon.recoilKick * 1.15);
     crosshairRecoil = Math.min(1, crosshairRecoil + 0.55);
 
     if (ammo <= 0) {
@@ -323,6 +379,10 @@ export function createCombatSystem({
 
   function updateBarrelVisuals(dt, weapon) {
     recoilOffset = Math.max(0, recoilOffset - recoilOffset * Math.min(1, weapon.recoilRecovery * dt));
+    cameraKick = Math.max(0, cameraKick - cameraKick * Math.min(1, 14 * dt));
+    boltKick = Math.max(0, boltKick - dt * 11);
+    switchAnim = Math.max(0, switchAnim - dt * 3.4);
+
     const reducedMotion = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
     let swayX = 0;
     let swayY = 0;
@@ -334,18 +394,97 @@ export function createCombatSystem({
     }
     turret.recoilGroup.position.set(swayX, swayY, recoilOffset);
 
-    if (turret.gunUnits) {
+    // Reload dip/tilt + weapon-switch raise animation on animPivot
+    if (turret.animPivot) {
+      let animPitch = 0;
+      let animRoll = 0;
+      let animY = 0;
+      if (!reducedMotion) {
+        if (reloading && weapon.reloadTime > 0) {
+          const prog = 1 - reloadTimer / weapon.reloadTime;
+          const dip = Math.sin(prog * Math.PI);
+          animPitch = -dip * 0.22;
+          animRoll = dip * 0.14;
+          animY = -dip * 0.09;
+        }
+        if (switchAnim > 0) {
+          const s = switchAnim * switchAnim;
+          animPitch -= s * 0.36;
+          animY -= s * 0.15;
+        }
+      }
+      turret.animPivot.rotation.set(animPitch, 0, animRoll);
+      turret.animPivot.position.y = animY;
+    }
+
+    // Recoil active weapon unit(s) (works for all 5 bespoke rigs!)
+    const activeUnits = turret.getActiveGunUnits ? turret.getActiveGunUnits() : turret.gunUnits;
+    if (activeUnits) {
       const recovery = Math.max(weapon.recoilRecovery, TWIN_TURRET_CONFIG.recoilRecovery);
-      for (let i = 0; i < turret.gunUnits.length; i++) {
+      for (let i = 0; i < barrelRecoils.length; i++) {
         barrelRecoils[i] = Math.max(0, barrelRecoils[i] - barrelRecoils[i] * Math.min(1, recovery * dt));
-        turret.gunUnits[i].position.z = barrelRecoils[i];
+      }
+      for (let i = 0; i < activeUnits.length; i++) {
+        const zOff = activeUnits.length === 1 ? Math.max(barrelRecoils[0], barrelRecoils[1]) : barrelRecoils[i % barrelRecoils.length];
+        activeUnits[i].position.z = zOff;
       }
     }
 
-    const glowStrength = Math.pow(heat, 1.8) * weapon.barrelGlowMaxIntensity;
-    for (const part of turret.heatedParts) {
-      part.material.emissive.copy(glowColor);
-      part.material.emissiveIntensity = glowStrength;
+    // Live charging-bolt cycle on shot + rack pulse near end of reload
+    const bolts = turret.getActiveBoltHandles ? turret.getActiveBoltHandles() : null;
+    if (bolts && bolts.length > 0) {
+      const reloadRack = reloading && weapon.reloadTime > 0
+        ? Math.max(0, Math.sin(Math.max(0, (1 - reloadTimer / weapon.reloadTime) - 0.65) / 0.35 * Math.PI))
+        : 0;
+      const bZ = Math.max(boltKick, reloadRack) * 0.11;
+      for (let i = 0; i < bolts.length; i++) {
+        const baseZ = bolts[i].userData && bolts[i].userData.baseZ !== undefined ? bolts[i].userData.baseZ : 0.06;
+        bolts[i].position.z = baseZ + bZ;
+      }
+    }
+
+    // Linked brass ammo belt feed jitter/motion during firing (manual LMB or auto-fire on enemy)
+    const shouldFire = firing || (autoFire && targetOnEnemy);
+    const isActivelyFiring = enabled && shouldFire && !reloading && ammo > 0;
+    const beltRounds = turret.getActiveBeltRounds ? turret.getActiveBeltRounds() : null;
+    if (beltRounds && beltRounds.length > 0) {
+      if (isActivelyFiring && !reducedMotion) {
+        beltFeedEnergy = Math.min(1, beltFeedEnergy + dt * 14);
+        beltPhase += dt * Math.min(28, weapon.shotsPerSecond * 2.2);
+      } else {
+        beltFeedEnergy = Math.max(0, beltFeedEnergy - dt * 8);
+      }
+      for (let i = 0; i < beltRounds.length; i++) {
+        const round = beltRounds[i];
+        const baseX = round.userData.baseX ?? round.position.x;
+        const baseY = round.userData.baseY ?? round.position.y;
+        if (beltFeedEnergy > 0.001 && !reducedMotion) {
+          const phase = beltPhase - (round.userData.beltIndex || 0) * 0.55;
+          round.position.x = baseX + Math.sin(phase) * 0.004 * beltFeedEnergy;
+          round.position.y = baseY + Math.cos(phase * 1.4) * 0.006 * beltFeedEnergy;
+        } else {
+          round.position.x = baseX;
+          round.position.y = baseY;
+        }
+      }
+    }
+
+    // Spinning 6-barrel rotary clusters for Minigun / Vanguard Rotary (spin-up while firing, smooth coast-down!)
+    const rotaryClusters = turret.getActiveRotaryClusters
+      ? turret.getActiveRotaryClusters()
+      : (turret.getActiveRotaryCluster && turret.getActiveRotaryCluster() ? [turret.getActiveRotaryCluster()] : []);
+    if (rotaryClusters && rotaryClusters.length > 0) {
+      const targetSpin = isActivelyFiring ? 24.0 : 0.0;
+      rotarySpin += (targetSpin - rotarySpin) * Math.min(1, dt * (isActivelyFiring ? 14 : 3.2));
+      for (let i = 0; i < rotaryClusters.length; i++) {
+        rotaryClusters[i].rotation.z += rotarySpin * dt;
+      }
+    } else {
+      rotarySpin = 0;
+    }
+
+    for (let i = 0; i < heatedMaterials.length; i++) {
+      heatedMaterials[i].emissiveIntensity = 0;
     }
 
     crosshairRecoil = Math.max(
@@ -384,7 +523,8 @@ export function createCombatSystem({
       fireCooldown -= dt;
     }
 
-    const canFire = firing && !overheated && !reloading && ammo > 0;
+    const shouldFire = firing || (autoFire && targetOnEnemy);
+    const canFire = shouldFire && !reloading && ammo > 0;
     if (canFire) {
       const interval = 1 / weapon.shotsPerSecond;
       if (fireCooldown <= 0) {
@@ -393,14 +533,6 @@ export function createCombatSystem({
       }
     } else if (fireCooldown < 0) {
       fireCooldown = 0;
-    }
-
-    if (!canFire) {
-      const coolRate = overheated ? weapon.overheatCoolRate : weapon.coolRate;
-      heat = Math.max(0, heat - coolRate * dt);
-      if (overheated && heat <= weapon.overheatResumeThreshold) {
-        overheated = false;
-      }
     }
 
     updateBarrelVisuals(dt, weapon);
@@ -412,6 +544,7 @@ export function createCombatSystem({
     enabled = next;
     firing = false;
     zooming = false;
+    targetOnEnemy = false;
     if (enabled) {
       enableGuardTimer = 0.2;
     }
@@ -422,17 +555,28 @@ export function createCombatSystem({
     enabled = true;
     enableGuardTimer = 0.12;
     ammo = weapon.ammoCapacity;
-    heat = 0;
-    overheated = false;
     reloading = false;
     reloadTimer = 0;
     fireCooldown = 0;
     firing = false;
     zooming = false;
     recoilOffset = 0;
+    cameraKick = 0;
+    rotarySpin = 0;
+    boltKick = 0;
+    beltPhase = 0;
+    beltFeedEnergy = 0;
+    switchAnim = 0;
     for (let i = 0; i < barrelRecoils.length; i++) {
       barrelRecoils[i] = 0;
-      if (turret.gunUnits && turret.gunUnits[i]) turret.gunUnits[i].position.z = 0;
+    }
+    const activeUnits = turret.getActiveGunUnits ? turret.getActiveGunUnits() : turret.gunUnits;
+    if (activeUnits) {
+      for (const u of activeUnits) u.position.z = 0;
+    }
+    if (turret.animPivot) {
+      turret.animPivot.rotation.set(0, 0, 0);
+      turret.animPivot.position.y = 0;
     }
     nextBarrelIndex = 0;
     crosshairRecoil = 0;
@@ -445,8 +589,8 @@ export function createCombatSystem({
     turret.recoilGroup.position.z = 0;
     camera.fov = baseFov;
     camera.updateProjectionMatrix();
-    for (const part of turret.heatedParts) {
-      part.material.emissiveIntensity = 0;
+    for (let i = 0; i < heatedMaterials.length; i++) {
+      heatedMaterials[i].emissiveIntensity = 0;
     }
   }
 
@@ -454,7 +598,8 @@ export function createCombatSystem({
     const weapon = getWeapon();
     const chCfg = EFFECTS_CONFIG.crosshair;
     const spreadPx =
-      chCfg.baseGapPx + heat * chCfg.heatGapPx + crosshairRecoil * chCfg.recoilGapPx;
+      chCfg.baseGapPx + crosshairRecoil * chCfg.recoilGapPx;
+    const shouldFire = firing || (autoFire && targetOnEnemy);
 
     return {
       weaponName: weapon.name,
@@ -463,12 +608,13 @@ export function createCombatSystem({
       heat,
       maxHeat: weapon.maxHeat,
       overheated,
+      autoFire,
       reloading,
       reloadProgress: reloading ? 1 - reloadTimer / weapon.reloadTime : 0,
       clamped,
       targetOnEnemy,
       zoomed: zooming && weapon.scopeLevel > 0,
-      firing: firing && !overheated && !reloading,
+      firing: shouldFire && !reloading,
       crosshairX,
       crosshairY,
       spreadPx,
@@ -484,5 +630,18 @@ export function createCombatSystem({
     window.removeEventListener('contextmenu', onContextMenu);
   }
 
-  return { update, getState, startReload, syncWeapon, setEnabled, reset, dispose };
+  function getCameraKick() {
+    if (reducedMotionQuery && reducedMotionQuery.matches) return 0;
+    return cameraKick;
+  }
+
+  function setAutoFire(value) {
+    autoFire = Boolean(value);
+  }
+
+  function isAutoFire() {
+    return autoFire;
+  }
+
+  return { update, getState, getCameraKick, startReload, syncWeapon, setAutoFire, isAutoFire, setEnabled, reset, dispose };
 }

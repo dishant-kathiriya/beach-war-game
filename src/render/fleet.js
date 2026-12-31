@@ -1,5 +1,88 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FLEET_PALETTES, FLEET_QUALITY, FLEET_SEED, VESSEL_BUOYANCY } from '../data/fleet.js';
+
+function normalizeForMerge(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (!g.attributes.normal) {
+    g.computeVertexNormals();
+  }
+  const posCount = g.attributes.position.count;
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posCount * 2), 2));
+  }
+  for (const attrName of Object.keys(g.attributes)) {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+      g.deleteAttribute(attrName);
+    }
+  }
+  return g;
+}
+
+function mergeStaticSubtree(container, excludedRoots = []) {
+  const excludedSet = new Set(excludedRoots.filter(Boolean));
+  container.updateMatrixWorld(true);
+  const invRoot = container.matrixWorld.clone().invert();
+  const relMatrix = new THREE.Matrix4();
+
+  const buckets = new Map();
+  const keptGeos = new Set();
+
+  function isExcluded(obj) {
+    let cur = obj;
+    while (cur && cur !== container) {
+      if (excludedSet.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  const allMeshes = [];
+  container.traverse((obj) => {
+    if (obj.isMesh) allMeshes.push(obj);
+  });
+
+  for (const mesh of allMeshes) {
+    if (isExcluded(mesh)) {
+      if (mesh.geometry) keptGeos.add(mesh.geometry);
+      continue;
+    }
+    if (!mesh.geometry || Array.isArray(mesh.material)) continue;
+    let list = buckets.get(mesh.material);
+    if (!list) {
+      list = [];
+      buckets.set(mesh.material, list);
+    }
+    list.push(mesh);
+  }
+
+  const oldGeos = new Set();
+  for (const [mat, meshes] of buckets.entries()) {
+    if (meshes.length <= 1) continue;
+    const geos = [];
+    for (const mesh of meshes) {
+      relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
+      const norm = normalizeForMerge(mesh.geometry);
+      norm.applyMatrix4(relMatrix);
+      geos.push(norm);
+      oldGeos.add(mesh.geometry);
+    }
+    const mergedGeo = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!mergedGeo) continue;
+
+    for (const mesh of meshes) {
+      if (mesh.parent) mesh.parent.remove(mesh);
+    }
+    const mergedMesh = new THREE.Mesh(mergedGeo, mat);
+    mergedMesh.frustumCulled = false;
+    container.add(mergedMesh);
+  }
+
+  for (const g of oldGeos) {
+    if (!keptGeos.has(g)) g.dispose();
+  }
+}
 
 function createRng(seed) {
   let s = seed >>> 0;
@@ -324,6 +407,11 @@ function createNavalTurret({ scale = 1, barrelCount = 1, armorMat, steelMat, fla
     pivot.add(hitbox);
   }
 
+  if (!hasHitbox) {
+    mergeStaticSubtree(recoilGroup, [muzzleAnchor, flash.group]);
+  }
+  mergeStaticSubtree(pivot, [recoilGroup, hitbox]);
+
   return {
     pivot,
     housing,
@@ -492,9 +580,14 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
 
   function applyShadows(group, qCfg) {
     group.traverse((o) => {
-      if (o.isMesh && o.name !== 'RotorBlurDisc') {
-        o.castShadow = qCfg.castShadow;
-        o.receiveShadow = qCfg.receiveShadow;
+      if (o.isMesh) {
+        o.frustumCulled = false;
+        if (o.name === 'RotorBlurDisc') {
+          o.visible = qCfg.rotorBlur !== false;
+        } else {
+          o.castShadow = qCfg.castShadow;
+          o.receiveShadow = qCfg.receiveShadow;
+        }
       }
     });
   }
@@ -532,11 +625,13 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       band.position.set(sx, 0.72, -0.2);
       hullGroup.add(band);
 
-      // Rubber bumper fenders
-      for (const fz of [-1.4, 0, 1.2]) {
-        const fender = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 7), m.steelMat);
-        fender.position.set(sx * 1.08, 0.56, fz);
-        hullGroup.add(fender);
+      if (m.qCfg.secondaryDetail !== false) {
+        // Rubber bumper fenders
+        for (const fz of [-1.4, 0, 1.2]) {
+          const fender = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.36, 7), m.steelMat);
+          fender.position.set(sx * 1.08, 0.56, fz);
+          hullGroup.add(fender);
+        }
       }
     }
 
@@ -576,9 +671,12 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       hullGroup.add(motor);
     }
 
-    const navGeo = new THREE.SphereGeometry(0.09, 6, 6);
-    extraGeos.push(navGeo);
-    createNavLights(hullGroup, [-0.84, 1.98, 0.3], [0.84, 1.98, 0.3], navGeo, m.portMat, m.stbdMat);
+    if (m.qCfg.secondaryDetail !== false) {
+      const navGeo = new THREE.SphereGeometry(0.09, 6, 6);
+      extraGeos.push(navGeo);
+      createNavLights(hullGroup, [-0.84, 1.98, 0.3], [0.84, 1.98, 0.3], navGeo, m.portMat, m.stbdMat);
+    }
+    mergeStaticSubtree(hullGroup, [radarBar]);
     applyShadows(hullGroup, m.qCfg);
 
     return {
@@ -664,9 +762,13 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     }
     hullGroup.add(rampPivot);
 
-    const navGeo = new THREE.SphereGeometry(0.11, 6, 6);
-    extraGeos.push(navGeo);
-    createNavLights(hullGroup, [-2.18, 2.66, -2.2], [2.18, 2.66, -2.2], navGeo, m.portMat, m.stbdMat);
+    if (m.qCfg.secondaryDetail !== false) {
+      const navGeo = new THREE.SphereGeometry(0.11, 6, 6);
+      extraGeos.push(navGeo);
+      createNavLights(hullGroup, [-2.18, 2.66, -2.2], [2.18, 2.66, -2.2], navGeo, m.portMat, m.stbdMat);
+    }
+    mergeStaticSubtree(rampPivot);
+    mergeStaticSubtree(hullGroup, [rampPivot, radarBar]);
     applyShadows(hullGroup, m.qCfg);
 
     return {
@@ -791,16 +893,19 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
 
     extraMats.push(frontTurret.flashMat, rearTurret.flashMat);
 
-    const navGeo = new THREE.SphereGeometry(0.14 * S, 6, 6);
-    extraGeos.push(navGeo);
-    createNavLights(
-      hullGroup,
-      [-1.65 * S, 4.24 * S, 0.24 * S],
-      [1.65 * S, 4.24 * S, 0.24 * S],
-      navGeo,
-      m.portMat,
-      m.stbdMat,
-    );
+    if (m.qCfg.secondaryDetail !== false) {
+      const navGeo = new THREE.SphereGeometry(0.14 * S, 6, 6);
+      extraGeos.push(navGeo);
+      createNavLights(
+        hullGroup,
+        [-1.65 * S, 4.24 * S, 0.24 * S],
+        [1.65 * S, 4.24 * S, 0.24 * S],
+        navGeo,
+        m.portMat,
+        m.stbdMat,
+      );
+    }
+    mergeStaticSubtree(hullGroup, [radarBar, frontTurret.pivot, rearTurret.pivot]);
     applyShadows(hullGroup, m.qCfg);
 
     return {
@@ -943,6 +1048,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     const navGeo = new THREE.SphereGeometry(0.18, 6, 6);
     extraGeos.push(navGeo);
     createNavLights(hullGroup, [-1.9, 6.2, 1.5], [1.9, 6.2, 1.5], navGeo, m.portMat, m.stbdMat);
+    mergeStaticSubtree(hullGroup, [radarBar, ...turrets.map((t) => t.pivot)]);
     applyShadows(hullGroup, m.qCfg);
 
     return {
@@ -1036,6 +1142,8 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     propPivot.add(propBlur);
     bodyGroup.add(propPivot);
 
+    mergeStaticSubtree(propPivot, [propBlur]);
+    mergeStaticSubtree(bodyGroup, [propPivot]);
     applyShadows(bodyGroup, m.qCfg);
 
     return {
@@ -1130,6 +1238,8 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     const navGeo = new THREE.SphereGeometry(0.09, 6, 6);
     extraGeos.push(navGeo);
     createNavLights(bodyGroup, [-3.72, -0.02, -1.15], [3.72, -0.02, -1.15], navGeo, m.portMat, m.stbdMat);
+    mergeStaticSubtree(flame);
+    mergeStaticSubtree(bodyGroup, [flame]);
     applyShadows(bodyGroup, m.qCfg);
 
     return {
@@ -1264,6 +1374,9 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     tailRotor.add(tbA, tbB);
     bodyGroup.add(tailRotor);
 
+    mergeStaticSubtree(mainRotor, [rotorBlur]);
+    mergeStaticSubtree(tailRotor);
+    mergeStaticSubtree(bodyGroup, [mainRotor, tailRotor]);
     applyShadows(bodyGroup, m.qCfg);
 
     return {
@@ -1300,6 +1413,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
       const pooled = list.pop();
       if (pooled._qualityId === activeQualityId) {
         pooled.root.name = `${typeId}_${enemyId}`;
+        pooled.qCfg = FLEET_QUALITY[activeQualityId] || FLEET_QUALITY.medium;
         return pooled;
       }
       disposeFleetInstance(pooled);
@@ -1309,6 +1423,7 @@ export function createFleetLibrary({ qualityId = 'medium' } = {}) {
     if (model) {
       model.typeId = typeId;
       model._qualityId = activeQualityId;
+      model.qCfg = FLEET_QUALITY[activeQualityId] || FLEET_QUALITY.medium;
     }
     return model;
   }

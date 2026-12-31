@@ -1,5 +1,88 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { VEHICLE_CAMO_SEED, VEHICLE_QUALITY, VEHICLE_SPECS } from '../data/vehicles.js';
+
+function normalizeForMerge(geo) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (!g.attributes.normal) {
+    g.computeVertexNormals();
+  }
+  const posCount = g.attributes.position.count;
+  if (!g.attributes.uv) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posCount * 2), 2));
+  }
+  for (const attrName of Object.keys(g.attributes)) {
+    if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+      g.deleteAttribute(attrName);
+    }
+  }
+  return g;
+}
+
+function mergeStaticSubtree(container, excludedRoots = []) {
+  const excludedSet = new Set(excludedRoots.filter(Boolean));
+  container.updateMatrixWorld(true);
+  const invRoot = container.matrixWorld.clone().invert();
+  const relMatrix = new THREE.Matrix4();
+
+  const buckets = new Map();
+  const keptGeos = new Set();
+
+  function isExcluded(obj) {
+    let cur = obj;
+    while (cur && cur !== container) {
+      if (excludedSet.has(cur)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  }
+
+  const allMeshes = [];
+  container.traverse((obj) => {
+    if (obj.isMesh) allMeshes.push(obj);
+  });
+
+  for (const mesh of allMeshes) {
+    if (isExcluded(mesh)) {
+      if (mesh.geometry) keptGeos.add(mesh.geometry);
+      continue;
+    }
+    if (!mesh.geometry || Array.isArray(mesh.material)) continue;
+    let list = buckets.get(mesh.material);
+    if (!list) {
+      list = [];
+      buckets.set(mesh.material, list);
+    }
+    list.push(mesh);
+  }
+
+  const oldGeos = new Set();
+  for (const [mat, meshes] of buckets.entries()) {
+    if (meshes.length <= 1) continue;
+    const geos = [];
+    for (const mesh of meshes) {
+      relMatrix.multiplyMatrices(invRoot, mesh.matrixWorld);
+      const norm = normalizeForMerge(mesh.geometry);
+      norm.applyMatrix4(relMatrix);
+      geos.push(norm);
+      oldGeos.add(mesh.geometry);
+    }
+    const mergedGeo = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!mergedGeo) continue;
+
+    for (const mesh of meshes) {
+      if (mesh.parent) mesh.parent.remove(mesh);
+    }
+    const mergedMesh = new THREE.Mesh(mergedGeo, mat);
+    mergedMesh.frustumCulled = false;
+    container.add(mergedMesh);
+  }
+
+  for (const g of oldGeos) {
+    if (!keptGeos.has(g)) g.dispose();
+  }
+}
 
 function createRng(seed) {
   let s = seed >>> 0;
@@ -471,7 +554,8 @@ function createDetailedWheel(radius, width, rubberMat, rimMat, hubMat, boltGeo, 
       }
     }
   }
-  return { wheel, geos: [tireGeo, wallGeo, rimGeo, hubGeo] };
+  mergeStaticSubtree(wheel);
+  return { wheel, geos: [] };
 }
 
 export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
@@ -646,7 +730,8 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     };
   }
 
-  function addContactShadow(root, scaleX, scaleZ) {
+  function addContactShadow(root, scaleX, scaleZ, qCfg) {
+    if (qCfg && qCfg.contactShadow === false) return null;
     const mat = new THREE.MeshBasicMaterial({
       map: sharedShadowTex,
       transparent: true,
@@ -661,27 +746,32 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.y = 0.04;
     mesh.name = 'VehicleContactShadow';
+    mesh.frustumCulled = false;
     root.add(mesh);
     return { mesh, geo, mat };
   }
 
   function setShadowsRecursively(obj, cast, receive) {
     obj.traverse((child) => {
-      if (child.isMesh && child.name !== 'VehicleContactShadow') {
-        child.castShadow = cast;
-        child.receiveShadow = receive;
+      if (child.isMesh) {
+        child.frustumCulled = false;
+        if (child.name !== 'VehicleContactShadow') {
+          child.castShadow = cast;
+          child.receiveShadow = receive;
+        }
       }
     });
   }
 
   function buildJeep(cfg, mats, enemyId) {
     const spec = VEHICLE_SPECS.jeep;
+    const detail = mats.qCfg.secondaryDetail !== false;
     const root = new THREE.Group();
     root.name = `Jeep_${enemyId}`;
     const hullGroup = new THREE.Group();
     root.add(hullGroup);
     const extraGeos = [];
-    const shadow = addContactShadow(root, spec.shadowScale[0], spec.shadowScale[1]);
+    const shadow = addContactShadow(root, spec.shadowScale[0], spec.shadowScale[1], mats.qCfg);
 
     // Armored lower tub & chassis rails
     const tub = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.34, 3.55), mats.steelMat);
@@ -798,22 +888,26 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       hullGroup.add(seat);
     }
 
-    // Stowage: jerry cans & ammo crate on rear deck + rear-mounted spare tire
-    const jerryGeo = new THREE.BoxGeometry(0.24, 0.38, 0.32);
-    const jerryA = new THREE.Mesh(jerryGeo, mats.accentMat);
-    jerryA.position.set(-0.62, 1.38, -1.32);
-    const jerryB = new THREE.Mesh(jerryGeo, mats.canvasMat);
-    jerryB.position.set(0.62, 1.38, -1.32);
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.28, 0.42), mats.canvasMat);
-    crate.position.set(0, 1.34, -1.32);
-    hullGroup.add(jerryA, jerryB, crate);
+    // Stowage: jerry cans & ammo crate on rear deck + rear-mounted spare tire (MED+)
+    if (detail) {
+      const jerryGeo = new THREE.BoxGeometry(0.24, 0.38, 0.32);
+      const jerryA = new THREE.Mesh(jerryGeo, mats.accentMat);
+      jerryA.position.set(-0.62, 1.38, -1.32);
+      const jerryB = new THREE.Mesh(jerryGeo, mats.canvasMat);
+      jerryB.position.set(0.62, 1.38, -1.32);
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.28, 0.42), mats.canvasMat);
+      crate.position.set(0, 1.34, -1.32);
+      hullGroup.add(jerryA, jerryB, crate);
+    }
 
     // 4 deep-treaded off-road wheels spinning on axle
-    const boltGeo = new THREE.BoxGeometry(0.04, 0.04, 0.04);
-    const boltOffsets = [];
-    for (let k = 0; k < 6; k++) {
-      const a = (k / 6) * Math.PI * 2;
-      boltOffsets.push([Math.cos(a) * 0.16, Math.sin(a) * 0.16]);
+    const boltGeo = detail ? new THREE.BoxGeometry(0.04, 0.04, 0.04) : null;
+    const boltOffsets = detail ? [] : null;
+    if (detail) {
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        boltOffsets.push([Math.cos(a) * 0.16, Math.sin(a) * 0.16]);
+      }
     }
     const wheels = [];
     for (const [wx, wz] of [
@@ -837,20 +931,25 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       extraGeos.push(...wBuilt.geos);
     }
 
-    // Rear-mounted spare tire
-    const spare = createDetailedWheel(0.36, 0.26, mats.rubberMat, mats.armorMat, mats.steelMat, null, null);
-    spare.wheel.rotation.y = Math.PI / 2;
-    spare.wheel.position.set(0, 1.24, -1.86);
-    hullGroup.add(spare.wheel);
-    extraGeos.push(...spare.geos, boltGeo);
+    if (detail) {
+      // Rear-mounted spare tire
+      const spare = createDetailedWheel(0.36, 0.26, mats.rubberMat, mats.armorMat, mats.steelMat, null, null);
+      spare.wheel.rotation.y = Math.PI / 2;
+      spare.wheel.position.set(0, 1.24, -1.86);
+      hullGroup.add(spare.wheel);
+      extraGeos.push(...spare.geos, boltGeo);
+    }
 
-    // Whip radio antenna
-    const antennaPivot = new THREE.Group();
-    antennaPivot.position.set(-0.74, 1.9, -1.48);
-    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 1.55, 5), mats.steelMat);
-    antenna.position.y = 0.78;
-    antennaPivot.add(antenna);
-    hullGroup.add(antennaPivot);
+    // Whip radio antenna (MED+)
+    let antennaPivot = null;
+    if (detail) {
+      antennaPivot = new THREE.Group();
+      antennaPivot.position.set(-0.74, 1.9, -1.48);
+      const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.022, 1.55, 5), mats.steelMat);
+      antenna.position.y = 0.78;
+      antennaPivot.add(antenna);
+      hullGroup.add(antennaPivot);
+    }
 
     // Roof ring-mounted rotating Heavy MG turret
     const turretPivot = new THREE.Group();
@@ -887,6 +986,10 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     turretPivot.add(barrelRecoilGroup);
     hullGroup.add(turretPivot);
 
+    mergeStaticSubtree(barrelRecoilGroup, [muzzleAnchor, flash.group]);
+    mergeStaticSubtree(turretPivot, [barrelRecoilGroup]);
+    mergeStaticSubtree(hullGroup, [turretPivot, antennaPivot, ...wheels]);
+
     setShadowsRecursively(hullGroup, mats.qCfg.castShadow, mats.qCfg.receiveShadow);
 
     return {
@@ -915,13 +1018,14 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     const spec = VEHICLE_SPECS[typeId];
     const isBoss = typeId === 'siege_tank';
     const S = isBoss ? 1.36 : 1.0;
+    const detail = mats.qCfg.secondaryDetail !== false;
 
     const root = new THREE.Group();
     root.name = isBoss ? `SiegeTank_${enemyId}` : `Tank_${enemyId}`;
     const hullGroup = new THREE.Group();
     root.add(hullGroup);
     const extraGeos = [];
-    const shadow = addContactShadow(root, spec.shadowScale[0], spec.shadowScale[1]);
+    const shadow = addContactShadow(root, spec.shadowScale[0], spec.shadowScale[1], mats.qCfg);
 
     // Continuous looping track belts + 7 dual roadwheels + idler + sprocket per side
     const trackLen = 4.95 * S;
@@ -940,30 +1044,37 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     sprocketGeo.rotateZ(Math.PI / 2);
     extraGeos.push(roadWheelGeo, roadHubGeo, sprocketGeo);
 
+    const rwCount = 7;
+    const roadWheelCount = rwCount * 2;
+    const sprocketCount = 4;
+    const roadWheelInst = new THREE.InstancedMesh(roadWheelGeo, mats.rubberMat, roadWheelCount);
+    roadWheelInst.frustumCulled = false;
+    const roadHubInst = new THREE.InstancedMesh(roadHubGeo, mats.steelMat, roadWheelCount);
+    roadHubInst.frustumCulled = false;
+    const sprocketInst = new THREE.InstancedMesh(sprocketGeo, mats.steelMat, sprocketCount);
+    sprocketInst.frustumCulled = false;
+    hullGroup.add(roadWheelInst, roadHubInst, sprocketInst);
+
+    const wheelDummy = new THREE.Object3D();
+    let rwIdx = 0;
+    let spIdx = 0;
+
     for (const side of [-1, 1]) {
       const belt = new THREE.Mesh(beltGeo, mats.treadMat);
       belt.position.set(side * trackX, 0.0, 0);
       hullGroup.add(belt);
 
-      // 7 roadwheels flush inside lower track run
-      const rwCount = 7;
+      // 7 roadwheels flush inside lower track run (batched via InstancedMesh!)
       for (let i = 0; i < rwCount; i++) {
         const z = (-1.78 + (i / (rwCount - 1)) * 3.56) * S;
-        const rwGroup = new THREE.Group();
-        rwGroup.position.set(side * trackX, 0.33 * S, z);
-        rwGroup.add(new THREE.Mesh(roadWheelGeo, mats.rubberMat));
-        rwGroup.add(new THREE.Mesh(roadHubGeo, mats.steelMat));
-        hullGroup.add(rwGroup);
-        wheels.push(rwGroup);
+        const pos = new THREE.Vector3(side * trackX, 0.33 * S, z);
+        wheels.push({ pos, rotation: { x: 0 }, kind: 'road', idx: rwIdx++ });
       }
 
-      // Front raised idler & rear drive sprocket (centered cleanly inside track belt arcs)
+      // Front raised idler & rear drive sprocket (batched via InstancedMesh!)
       for (const [endZ, endY] of [[2.08 * S, 0.46 * S], [-2.08 * S, 0.48 * S]]) {
-        const endWheel = new THREE.Group();
-        endWheel.position.set(side * trackX, endY, endZ);
-        endWheel.add(new THREE.Mesh(sprocketGeo, mats.steelMat));
-        hullGroup.add(endWheel);
-        wheels.push(endWheel);
+        const pos = new THREE.Vector3(side * trackX, endY, endZ);
+        wheels.push({ pos, rotation: { x: 0 }, kind: 'sprocket', idx: spIdx++ });
       }
 
       // Upper fender deck over track
@@ -1171,25 +1282,27 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       turretPivot.add(commMast, beacon);
     }
 
-    // Twin 3-tube smoke grenade discharger banks on turret cheeks
-    const tubeGeo = new THREE.CylinderGeometry(0.045 * S, 0.05 * S, 0.34 * S, 6);
-    for (const side of [-1, 1]) {
-      for (let t = 0; t < 3; t++) {
-        const tube = new THREE.Mesh(tubeGeo, mats.steelMat);
-        tube.position.set(side * (isBoss ? 1.24 : 1.08) * S, 0.48 * S, (0.58 - t * 0.14) * S);
-        tube.rotation.x = 0.82;
-        tube.rotation.z = side * -0.45;
-        turretPivot.add(tube);
+    // Twin 3-tube smoke grenade discharger banks & whip antenna (MED+)
+    let antennaPivot = null;
+    if (detail) {
+      const tubeGeo = new THREE.CylinderGeometry(0.045 * S, 0.05 * S, 0.34 * S, 6);
+      for (const side of [-1, 1]) {
+        for (let t = 0; t < 3; t++) {
+          const tube = new THREE.Mesh(tubeGeo, mats.steelMat);
+          tube.position.set(side * (isBoss ? 1.24 : 1.08) * S, 0.48 * S, (0.58 - t * 0.14) * S);
+          tube.rotation.x = 0.82;
+          tube.rotation.z = side * -0.45;
+          turretPivot.add(tube);
+        }
       }
-    }
 
-    // Whip radio antenna on rear turret
-    const antennaPivot = new THREE.Group();
-    antennaPivot.position.set(-0.88 * S, 0.78 * S, -1.68 * S);
-    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.014 * S, 0.025 * S, 1.9 * S, 5), mats.steelMat);
-    ant.position.y = 0.95 * S;
-    antennaPivot.add(ant);
-    turretPivot.add(antennaPivot);
+      antennaPivot = new THREE.Group();
+      antennaPivot.position.set(-0.88 * S, 0.78 * S, -1.68 * S);
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.014 * S, 0.025 * S, 1.9 * S, 5), mats.steelMat);
+      ant.position.y = 0.95 * S;
+      antennaPivot.add(ant);
+      turretPivot.add(antennaPivot);
+    }
 
     // Armored gun mantlet + recoiling main cannon barrel with bore evacuator
     const mantlet = new THREE.Mesh(
@@ -1245,8 +1358,32 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     flash.group.position.copy(muzzleAnchor.position);
     barrelRecoilGroup.add(flash.group);
 
+    function syncWheels() {
+      for (let i = 0; i < wheels.length; i++) {
+        const w = wheels[i];
+        wheelDummy.position.copy(w.pos);
+        wheelDummy.rotation.set(w.rotation.x, 0, 0);
+        wheelDummy.scale.setScalar(1);
+        wheelDummy.updateMatrix();
+        if (w.kind === 'road') {
+          roadWheelInst.setMatrixAt(w.idx, wheelDummy.matrix);
+          roadHubInst.setMatrixAt(w.idx, wheelDummy.matrix);
+        } else {
+          sprocketInst.setMatrixAt(w.idx, wheelDummy.matrix);
+        }
+      }
+      roadWheelInst.instanceMatrix.needsUpdate = true;
+      roadHubInst.instanceMatrix.needsUpdate = true;
+      sprocketInst.instanceMatrix.needsUpdate = true;
+    }
+    syncWheels();
+
     turretPivot.add(barrelRecoilGroup);
     hullGroup.add(turretPivot);
+
+    mergeStaticSubtree(barrelRecoilGroup, [muzzleAnchor, flash.group]);
+    mergeStaticSubtree(turretPivot, [barrelRecoilGroup, antennaPivot]);
+    mergeStaticSubtree(hullGroup, [turretPivot, roadWheelInst, roadHubInst, sprocketInst]);
 
     setShadowsRecursively(hullGroup, mats.qCfg.castShadow, mats.qCfg.receiveShadow);
 
@@ -1259,6 +1396,7 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       muzzleFlash: flash.group,
       muzzleFlashMat: flash.mat,
       wheels,
+      syncWheels,
       antennaPivot,
       treadMapClone: mats.treadMapClone,
       treadNormalClone: mats.treadNormalClone,
@@ -1282,6 +1420,7 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       if (pooled._qualityId === activeQualityId) {
         const prefix = typeId === 'jeep' ? 'Jeep' : (typeId === 'siege_tank' ? 'SiegeTank' : 'Tank');
         pooled.root.name = `${prefix}_${enemyId}`;
+        pooled.qCfg = VEHICLE_QUALITY[activeQualityId] || VEHICLE_QUALITY.medium;
         return pooled;
       }
       disposeVehicleInstance(pooled);
@@ -1304,6 +1443,7 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
     if (model) {
       model.typeId = typeId;
       model._qualityId = activeQualityId;
+      model.qCfg = VEHICLE_QUALITY[activeQualityId] || VEHICLE_QUALITY.medium;
       model.baseBarrelZ = model.barrelRecoilGroup ? model.barrelRecoilGroup.position.z : 0;
     }
     return model;
@@ -1353,6 +1493,7 @@ export function createVehicleLibrary({ qualityId = 'medium' } = {}) {
       for (const w of model.wheels) {
         w.rotation.x = 0;
       }
+      if (model.syncWheels) model.syncWheels();
     }
     if (model.turretPivot) {
       model.turretPivot.rotation.set(0, 0, 0);

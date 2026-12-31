@@ -29,6 +29,7 @@ export function createDefaultSave() {
     },
     qualityId: getDefaultQuality(),
     muted: false,
+    autoFire: true,
   };
 }
 
@@ -63,7 +64,7 @@ function sanitizeSave(raw) {
   const money = Number.isFinite(raw.money) && raw.money >= 0 ? Math.floor(raw.money) : 0;
 
   const rawUnlocked = raw.unlocked && typeof raw.unlocked === 'object' ? raw.unlocked : {};
-  const maxCampaign = Math.max(
+  let maxCampaign = Math.max(
     1,
     Math.min(
       CAMPAIGN_CONFIG.totalCampaigns,
@@ -89,9 +90,20 @@ function sanitizeSave(raw) {
   if (raw.cleared && typeof raw.cleared === 'object') {
     for (const [cKey, list] of Object.entries(raw.cleared)) {
       const cNum = Number(cKey);
-      if (!Number.isInteger(cNum) || !Array.isArray(list)) continue;
+      if (!Number.isInteger(cNum) || cNum < 1 || cNum > CAMPAIGN_CONFIG.totalCampaigns || !Array.isArray(list)) continue;
       const valid = [...new Set(list.filter((n) => Number.isInteger(n) && n >= 1 && n <= CAMPAIGN_CONFIG.specialBossLevel))];
-      if (valid.length > 0) cleared[cNum] = valid.sort((a, b) => a - b);
+      if (valid.length > 0) {
+        cleared[cNum] = valid.sort((a, b) => a - b);
+        const maxCleared = cleared[cNum][cleared[cNum].length - 1];
+        const minUnlockedLevel = Math.min(CAMPAIGN_CONFIG.specialBossLevel, maxCleared + 1);
+        levelsByCampaign[cNum] = Math.max(levelsByCampaign[cNum] || 1, minUnlockedLevel);
+        maxCampaign = Math.max(maxCampaign, cNum);
+        if (cleared[cNum].includes(CAMPAIGN_CONFIG.standardLevels) && cNum < CAMPAIGN_CONFIG.totalCampaigns) {
+          const nextCampaign = cNum + 1;
+          maxCampaign = Math.max(maxCampaign, nextCampaign);
+          levelsByCampaign[nextCampaign] = Math.max(levelsByCampaign[nextCampaign] || 1, 1);
+        }
+      }
     }
   }
 
@@ -127,6 +139,7 @@ function sanitizeSave(raw) {
     ? raw.qualityId
     : getDefaultQuality();
   const muted = Boolean(raw.muted);
+  const autoFire = raw.autoFire === undefined ? true : Boolean(raw.autoFire);
 
   return {
     version: SAVE_VERSION,
@@ -145,6 +158,7 @@ function sanitizeSave(raw) {
     },
     qualityId,
     muted,
+    autoFire,
   };
 }
 

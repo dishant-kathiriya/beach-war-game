@@ -65,8 +65,8 @@ export const CAMPAIGN_CONFIG = {
   specialBossLevel: 11,
   wavesPerLevel: 5,
   playableSlice: {
-    maxCampaign: 1,
-    maxLevel: 3,
+    maxCampaign: 25,
+    maxLevel: 11,
   },
   campaignDifficultyStep: 0.15,
   levelDifficultyStep: 0.05,

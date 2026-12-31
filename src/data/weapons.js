@@ -368,7 +368,7 @@ export const STAT_BAR_MAX = {
 
 export const UPGRADE_CONFIG = {
   maxLevel: 3,
-  order: ['damage', 'fireRate', 'cooling', 'ammo', 'scope'],
+  order: ['damage', 'fireRate', 'ammo', 'scope'],
   damage: {
     key: 'damage',
     label: 'Damage',

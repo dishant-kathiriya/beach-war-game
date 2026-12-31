@@ -1,7 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
 import { SCENE_CONFIG } from './data/scene.js';
-import { isPlayableSlice } from './data/campaigns.js';
+import { CAMPAIGN_CONFIG, isPlayableSlice, generateCampaign } from './data/campaigns.js';
+import { THEATRE_THEMES, getTheatreTheme } from './data/themes.js';
 import { BASE_CONFIG, COMBAT_MULTIPLIERS, ENEMIES } from './data/enemies.js';
 import { BASE_PURCHASES, DEV_TEST_MONEY, SHOP_CONFIG, TROOP_TYPES } from './data/shop.js';
 import { QUALITY_PRESETS, getEffectiveMaxPixelRatio } from './data/quality.js';
@@ -39,6 +40,13 @@ import { createWeaponPanel } from './ui/weaponPanel.js';
 function init() {
   const { renderer: rCfg, camera: cCfg } = SCENE_CONFIG;
 
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const urlQuality = urlParams ? urlParams.get('quality') : null;
+  const urlTheme = urlParams ? urlParams.get('theme') : null;
+  const startTestWaveOnBoot = Boolean(
+    urlParams && (urlParams.get('testWave') === '1' || urlParams.get('testWave') === 'true'),
+  );
+
   const save = createSaveSystem({ allowTestSlot: import.meta.env.DEV });
   const initialSave = save.getData();
   const audio = createAudioSystem({ initialMuted: initialSave.muted });
@@ -53,6 +61,8 @@ function init() {
   let gameState = GAME_STATES.menu;
   let defeatPaid = false;
   let isHydrating = false;
+  let testWaveActive = false;
+  let testWavePersistProgress = false;
 
   // Unlock Web Audio on first user interaction
   window.addEventListener('pointerdown', () => audio.unlock(), { once: true });
@@ -145,11 +155,12 @@ function init() {
       loadout: loadout ? loadout.serialize() : existing.loadout,
       qualityId: currentQualityId,
       muted: audio.isMuted(),
+      autoFire: combat ? combat.isAutoFire() : (existing.autoFire !== false),
     };
   }
 
   function persistProgress() {
-    if (isHydrating || !economy || !loadout) return;
+    if (isHydrating || (testWaveActive && !testWavePersistProgress) || !economy || !loadout) return;
     save.persist(buildSaveSnapshot());
   }
 
@@ -244,6 +255,9 @@ function init() {
     }
     audio.setMuted(Boolean(data.muted));
     if (hud) hud.setMutedState(audio.isMuted());
+    const nextAutoFire = data.autoFire !== false;
+    combat.setAutoFire(nextAutoFire);
+    if (hud && hud.setAutoFireState) hud.setAutoFireState(nextAutoFire);
     combat.syncWeapon({ refillAmmo: true });
     isHydrating = false;
   }
@@ -306,6 +320,7 @@ function init() {
     onReload() {
       audio.playReload();
     },
+    initialAutoFire: initialSave.autoFire !== false,
   });
 
   hydrateFromSave(initialSave);
@@ -345,6 +360,7 @@ function init() {
     },
     onLevelComplete({ campaign, level }) {
       audio.playVictory();
+      if (testWaveActive && !testWavePersistProgress) return;
       persistProgress();
       save.markLevelCleared(campaign, level);
       if (menus) menus.refresh();
@@ -369,10 +385,29 @@ function init() {
     return true;
   }
 
+  function applyTheatreTheme(themeId) {
+    const theme = getTheatreTheme(themeId);
+    sky.applyTheme(theme);
+    lights.applyTheme(theme);
+    beach.applyTheme(theme);
+    ocean.applyTheme(theme);
+    terrainFoliage.applyTheme(theme);
+    if (environment && environment.applyTheme) environment.applyTheme(theme);
+    postprocessing.applyTheme(theme);
+    if (theme.fog) {
+      scene.fog.color.setHex(theme.fog.color);
+      scene.fog.near = theme.fog.near;
+      scene.fog.far = theme.fog.far;
+    }
+    if (theme.exposure !== undefined) {
+      renderer.toneMappingExposure = theme.exposure;
+    }
+  }
+
   function equipWeapon(weaponId) {
     if (!loadout.equipWeapon(weaponId)) return false;
     turret.setWeaponVisual(weaponId, modelLib);
-    combat.syncWeapon({ refillAmmo: true });
+    combat.syncWeapon({ refillAmmo: true, switched: true });
     persistProgress();
     return true;
   }
@@ -380,7 +415,29 @@ function init() {
   function switchWeaponLive(weaponId) {
     if (!loadout.ownsWeapon(weaponId)) return false;
     if (loadout.getState().equippedWeaponId === weaponId) return false;
-    return equipWeapon(weaponId);
+    const ok = equipWeapon(weaponId);
+    if (ok && !inMenu && hud) {
+      const waveState = waves.getState();
+      const isBreak = !baseState.gameOver && !waveState.victory && waveState.phase === 'break';
+      hud.update(
+        combat.getState(),
+        baseState,
+        economy.getState(),
+        waveState,
+        warningState,
+        enemies.getBossState(),
+        airstrike.getState(),
+        { hasNextPlayable: false, nextLabel: 'Next Level' },
+        rockets.getState(),
+      );
+      if (weaponPanel) {
+        weaponPanel.update({
+          loadoutState: loadout.getState(),
+          visible: !baseState.gameOver && !waveState.victory && !isBreak,
+        });
+      }
+    }
+    return ok;
   }
 
   function buyUpgrade(weaponId, upgradeKey) {
@@ -499,28 +556,75 @@ function init() {
   }
 
   function launchLevel(campaign, level) {
+    testWaveActive = false;
+    testWavePersistProgress = false;
     activeCampaign = campaign;
     activeLevel = level;
     inMenu = false;
+    const campData = generateCampaign(campaign);
+    const chosenTheme =
+      (urlTheme && THEATRE_THEMES[urlTheme] ? urlTheme : null) ||
+      (campData ? campData.themeId : 'beach');
+    applyTheatreTheme(chosenTheme);
     clearBattlefield();
     if (menus) menus.setScreen('playing');
     waves.startLevel({ campaign, level });
   }
 
-  function retryCurrentLevel() {
-    launchLevel(activeCampaign, activeLevel);
+  function launchTestWave({ persistProgress = false, theme = null } = {}) {
+    testWaveActive = true;
+    testWavePersistProgress = Boolean(persistProgress);
+    inMenu = false;
+    const chosenTheme =
+      (theme && THEATRE_THEMES[theme] ? theme : null) ||
+      (urlTheme && THEATRE_THEMES[urlTheme] ? urlTheme : 'beach');
+    applyTheatreTheme(chosenTheme);
+    clearBattlefield();
+    if (menus) menus.setScreen('playing');
+    waves.startTestWave();
+    // Flush the deterministic showcase queue immediately so infantry, tank, boat, and aircraft
+    // are simultaneously active even on slow software WebGL renderers.
+    for (let i = 0; i < 8; i++) {
+      waves.update(0.2);
+    }
+    for (let step = 0; step < 40; step++) {
+      enemies.update(0.05, step * 0.05, { spawningEnabled: false, camera });
+    }
+    return true;
   }
 
-  function playNextLevel() {
-    const nextLevel = activeLevel + 1;
-    if (isPlayableSlice(activeCampaign, nextLevel) && save.isLevelUnlocked(activeCampaign, nextLevel)) {
-      launchLevel(activeCampaign, nextLevel);
+  function retryCurrentLevel() {
+    if (testWaveActive) {
+      launchTestWave({ persistProgress: testWavePersistProgress });
     } else {
-      returnToLevelMap();
+      launchLevel(activeCampaign, activeLevel);
     }
   }
 
+  function playNextLevel() {
+    if (testWaveActive) {
+      returnToMainMenu();
+      return;
+    }
+    if (activeLevel < CAMPAIGN_CONFIG.specialBossLevel) {
+      const nextLevel = activeLevel + 1;
+      if (isPlayableSlice(activeCampaign, nextLevel) && save.isLevelUnlocked(activeCampaign, nextLevel)) {
+        launchLevel(activeCampaign, nextLevel);
+        return;
+      }
+    } else if (activeCampaign < CAMPAIGN_CONFIG.totalCampaigns) {
+      const nextCampaign = activeCampaign + 1;
+      if (isPlayableSlice(nextCampaign, 1) && save.isLevelUnlocked(nextCampaign, 1)) {
+        launchLevel(nextCampaign, 1);
+        return;
+      }
+    }
+    returnToLevelMap();
+  }
+
   function returnToLevelMap() {
+    testWaveActive = false;
+    testWavePersistProgress = false;
     inMenu = true;
     clearBattlefield();
     waves.stopToMenu();
@@ -530,6 +634,8 @@ function init() {
 
   function resetAllProgress() {
     const clean = save.resetSave();
+    testWaveActive = false;
+    testWavePersistProgress = false;
     activeCampaign = 1;
     activeLevel = 1;
     inMenu = true;
@@ -550,7 +656,10 @@ function init() {
   }
 
   function returnToMainMenu() {
+    testWaveActive = false;
+    testWavePersistProgress = false;
     inMenu = true;
+    applyTheatreTheme(urlTheme && THEATRE_THEMES[urlTheme] ? urlTheme : 'beach');
     clearBattlefield();
     waves.stopToMenu();
     combat.setEnabled(false);
@@ -621,8 +730,15 @@ function init() {
     onRocketClick: launchRocketSalvo,
     onAirStrikeClick: toggleAirStrikeTargeting,
     onQualityChange: (id) => setQuality(id, { persist: true }),
+    onToggleAutoFire: () => {
+      const next = !combat.isAutoFire();
+      combat.setAutoFire(next);
+      if (hud) hud.setAutoFireState(next);
+      persistProgress();
+    },
     initialQuality: currentQualityId,
     initialMuted: audio.isMuted(),
+    initialAutoFire: combat.isAutoFire(),
   });
 
   menus = createMenusUI({
@@ -648,6 +764,49 @@ function init() {
     onSelectWeapon: switchWeaponLive,
   });
   turret.setWeaponVisual(loadout.getState().equippedWeaponId, modelLib);
+
+  if (urlQuality && QUALITY_PRESETS[urlQuality]) {
+    setQuality(urlQuality, { persist: false });
+  }
+  if (urlTheme && THEATRE_THEMES[urlTheme]) {
+    applyTheatreTheme(urlTheme);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__SBS_DEBUG__ = {
+      triggerTestWave({ persistProgress = false, theme = null } = {}) {
+        return launchTestWave({ persistProgress, theme });
+      },
+      getState() {
+        const wState = waves.getState();
+        const activeList = enemies.getActiveEnemies();
+        return {
+          gameState,
+          inMenu,
+          paused,
+          testWaveActive,
+          qualityId: currentQualityId,
+          activeCampaign,
+          activeLevel,
+          waveState: wState,
+          activeCount: activeList.length,
+          enemiesRemaining: wState.enemiesRemaining,
+          activeEnemyTypes: [...new Set(activeList.map((e) => e.typeId))],
+          activeEnemies: activeList.map((e) => ({
+            id: e.id,
+            typeId: e.typeId,
+            kind: e.kind,
+            hp: e.hp,
+            position: { x: e.position.x, y: e.position.y, z: e.position.z },
+          })),
+        };
+      },
+    };
+  }
+
+  if (startTestWaveOnBoot) {
+    launchTestWave({ persistProgress: false, theme: urlTheme });
+  }
 
   // Dev-only test keys & separate test-save badge (stripped from production builds)
   let devSaveBadge = null;
@@ -706,6 +865,7 @@ function init() {
   timer.connect(document);
 
   let rafId = null;
+  let yieldTimerId = null;
   let docVisible = !document.hidden;
   let panelVisible = true;
   let isAppVisible = docVisible && panelVisible;
@@ -713,6 +873,10 @@ function init() {
   let perfFrames = 0;
 
   function stopLoop() {
+    if (yieldTimerId !== null) {
+      clearTimeout(yieldTimerId);
+      yieldTimerId = null;
+    }
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -720,7 +884,7 @@ function init() {
   }
 
   function startLoop() {
-    if (rafId === null && isAppVisible) {
+    if (rafId === null && yieldTimerId === null && isAppVisible) {
       timer.reset();
       perfSampleStart = performance.now();
       perfFrames = 0;
@@ -768,14 +932,18 @@ function init() {
   function animate() {
     rafId = null;
     if (!isAppVisible) return;
+    const frameStartMs = performance.now();
 
     timer.update();
-    const dt = Math.min(timer.getDelta(), 0.05);
+    const rawDt = timer.getDelta();
+    const dt = Math.min(rawDt, 0.05);
+    const combatDt = Math.min(rawDt, 2.5);
     const elapsed = timer.getElapsed();
 
     sky.update(elapsed);
     ocean.update(elapsed);
     beach.update(elapsed);
+    terrainFoliage.update(elapsed);
 
     if (baseState.damageFlash > 0) {
       baseState.damageFlash = Math.max(0, baseState.damageFlash - dt);
@@ -811,6 +979,12 @@ function init() {
       airstrike.update(dt, elapsed);
       rockets.update(dt);
 
+      combat.update(combatDt);
+      projectiles.update(dt);
+      particles.update(dt);
+      economy.update(dt);
+      hud.updatePopups(dt, camera);
+
       document.body.classList.toggle('is-break', isBreak);
       document.body.classList.toggle('is-victory', !baseState.gameOver && waveState.victory);
       document.body.classList.toggle('is-airstrike-targeting', airStrikeState.targeting);
@@ -820,12 +994,21 @@ function init() {
       else if (isBreak) gameState = GAME_STATES.shop_break;
       else gameState = GAME_STATES.combat;
 
-      combat.update(dt);
-      projectiles.update(dt);
-      particles.update(dt);
-      economy.update(dt);
-      hud.updatePopups(dt, camera);
-      const nextLvl = activeLevel + 1;
+      let hasNextPlayable = false;
+      let nextLabel = 'Next Level';
+      if (!testWaveActive) {
+        if (activeLevel < CAMPAIGN_CONFIG.specialBossLevel) {
+          const nextLvl = activeLevel + 1;
+          hasNextPlayable =
+            isPlayableSlice(activeCampaign, nextLvl) &&
+            save.isLevelUnlocked(activeCampaign, nextLvl);
+        } else if (activeCampaign < CAMPAIGN_CONFIG.totalCampaigns) {
+          hasNextPlayable =
+            isPlayableSlice(activeCampaign + 1, 1) &&
+            save.isLevelUnlocked(activeCampaign + 1, 1);
+          nextLabel = 'Next Campaign';
+        }
+      }
       hud.update(
         combat.getState(),
         baseState,
@@ -835,7 +1018,8 @@ function init() {
         enemies.getBossState(),
         airStrikeState,
         {
-          hasNextPlayable: isPlayableSlice(activeCampaign, nextLvl),
+          hasNextPlayable,
+          nextLabel,
         },
         rockets.getState(),
       );
@@ -872,7 +1056,10 @@ function init() {
     }
 
     const shake = particles.getShakeOffset();
+    const kick = combat.getCameraKick ? combat.getCameraKick() : 0;
     camera.position.copy(baseCameraPos).add(shake);
+    camera.position.z += kick;
+    camera.position.y += kick * 0.25;
     renderer.info.reset();
     postprocessing.render();
     camera.position.copy(baseCameraPos);
@@ -897,7 +1084,17 @@ function init() {
     }
 
     if (isAppVisible) {
-      rafId = requestAnimationFrame(animate);
+      const frameCostMs = performance.now() - frameStartMs;
+      if (frameCostMs > 120) {
+        yieldTimerId = setTimeout(() => {
+          yieldTimerId = null;
+          if (isAppVisible && rafId === null) {
+            rafId = requestAnimationFrame(animate);
+          }
+        }, 16);
+      } else {
+        rafId = requestAnimationFrame(animate);
+      }
     }
   }
 

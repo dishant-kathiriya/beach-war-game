@@ -83,7 +83,7 @@ export function createLoadoutSystem({ turret } = {}) {
       for (const mat of st.shield) mat.color.setHex(sc.shield);
     }
 
-    if (turret.scaleTargets && weapon.modelScale) {
+    if (turret.scaleTargets && !turret.usesBespokeTwinRigs && weapon.modelScale) {
       const { barrel, shroud, muzzle } = weapon.modelScale;
       if (turret.scaleTargets.barrels) {
         for (const mesh of turret.scaleTargets.barrels) mesh.scale.set(barrel[0], barrel[2], barrel[1]);

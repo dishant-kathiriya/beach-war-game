@@ -15,8 +15,10 @@ export function createHud({
   onRocketClick,
   onAirStrikeClick,
   onQualityChange,
+  onToggleAutoFire,
   initialQuality = 'medium',
   initialMuted = false,
+  initialAutoFire = true,
 } = {}) {
   const root = document.createElement('div');
   root.className = 'hud-overlay';
@@ -33,6 +35,9 @@ export function createHud({
             const p = QUALITY_PRESETS[id];
             return `<button type="button" class="quality-btn${id === initialQuality ? ' is-active' : ''}" data-quality="${id}">${p.shortLabel}</button>`;
           }).join('')}
+        </div>
+        <div class="quality-panel" id="hud-autofire-panel">
+          <button type="button" class="quality-btn${initialAutoFire ? ' is-active' : ''}" id="hud-autofire-btn" title="Auto-fire when crosshair is on an enemy">${initialAutoFire ? 'AUTO ON' : 'AUTO OFF'}</button>
         </div>
       </div>
 
@@ -126,17 +131,6 @@ export function createHud({
 
       <div class="meter-row">
         <span class="meter-label-group">
-          <img src="/assets/icons/heat.svg" alt="" class="meter-icon" />
-          <span class="meter-label">HEAT</span>
-        </span>
-        <div class="meter-track">
-          <div class="meter-fill heat-fill" id="hud-heat-fill"></div>
-        </div>
-        <span class="meter-value" id="hud-heat-value">0%</span>
-      </div>
-
-      <div class="meter-row">
-        <span class="meter-label-group">
           <img src="/assets/icons/ammo.svg" alt="" class="meter-icon" />
           <span class="meter-label">AMMO</span>
         </span>
@@ -148,7 +142,7 @@ export function createHud({
 
       <div class="weapon-hint" id="hud-weapon-hint">
         <img src="/assets/icons/reload.svg" alt="" class="hint-icon" id="hud-reload-icon" />
-        <span id="hud-weapon-hint-text">LMB fire · R reload</span>
+        <span id="hud-weapon-hint-text">Aim enemy · R reload</span>
       </div>
     </div>
 
@@ -237,6 +231,23 @@ export function createHud({
       if (onQualityChange) onQualityChange(id);
     });
   }
+  const autoFirePanel = root.querySelector('#hud-autofire-panel');
+  const autoFireBtn = root.querySelector('#hud-autofire-btn');
+  for (const evt of ['pointerdown', 'pointerup', 'click']) {
+    autoFirePanel.addEventListener(evt, (event) => {
+      event.stopPropagation();
+    });
+  }
+  autoFireBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    if (onToggleAutoFire) onToggleAutoFire();
+  });
+
+  function setAutoFireState(enabled) {
+    const on = Boolean(enabled);
+    autoFireBtn.classList.toggle('is-active', on);
+    autoFireBtn.textContent = on ? 'AUTO ON' : 'AUTO OFF';
+  }
   const basePanel = root.querySelector('#hud-base-panel');
   const baseFill = root.querySelector('#hud-base-fill');
   const baseValue = root.querySelector('#hud-base-value');
@@ -282,8 +293,6 @@ export function createHud({
   }
   const weaponName = root.querySelector('#hud-weapon-name');
   const weaponBadge = root.querySelector('#hud-weapon-badge');
-  const heatFill = root.querySelector('#hud-heat-fill');
-  const heatValue = root.querySelector('#hud-heat-value');
   const ammoFill = root.querySelector('#hud-ammo-fill');
   const ammoValue = root.querySelector('#hud-ammo-value');
   const weaponHintText = root.querySelector('#hud-weapon-hint-text');
@@ -526,13 +535,31 @@ export function createHud({
     if (isGameOver && waveState && waveState.campaign) {
       gameOverSubtitle.textContent = `Campaign ${waveState.campaign} · Level ${waveState.level} — retry keeps your saved gear.`;
     }
-    if (isVictory && waveState && waveState.campaign) {
-      victoryTitle.textContent = `LEVEL ${waveState.level} CLEAR`;
-      const hasNext = Boolean(levelMeta && levelMeta.hasNextPlayable);
-      nextLevelBtn.hidden = !hasNext;
-      victorySubtitle.textContent = hasNext
-        ? `Level ${waveState.level + 1} is now unlocked! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`
-        : `Campaign 1 slice complete (Levels 1–3)! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+    if (isVictory && waveState) {
+      if (waveState.campaign) {
+        victoryTitle.textContent = `LEVEL ${waveState.level} CLEAR`;
+        const hasNext = Boolean(levelMeta && levelMeta.hasNextPlayable);
+        nextLevelBtn.hidden = !hasNext;
+        nextLevelBtn.textContent = (levelMeta && levelMeta.nextLabel) || 'Next Level';
+        if (waveState.level === 10 && hasNext) {
+          const nextCampNote = waveState.campaign < 25 ? ` & Campaign ${waveState.campaign + 1}` : '';
+          victorySubtitle.textContent =
+            `Level 11 (Special Boss)${nextCampNote} unlocked! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+        } else if (waveState.level === 11 && hasNext) {
+          victorySubtitle.textContent =
+            `Campaign ${waveState.campaign + 1} · Level 1 is ready! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+        } else if (hasNext) {
+          victorySubtitle.textContent =
+            `Level ${waveState.level + 1} is now unlocked! Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+        } else {
+          victorySubtitle.textContent =
+            `All 25 campaigns conquered! Final Victory Bonus +${ECONOMY_CONFIG.currencySymbol}${waveState.lastBonus}.`;
+        }
+      } else {
+        victoryTitle.textContent = 'TEST WAVE CLEAR';
+        nextLevelBtn.hidden = true;
+        victorySubtitle.textContent = 'Showcase wave cleared! Real campaign save was not modified.';
+      }
     }
 
     if (economyState) {
@@ -607,27 +634,17 @@ export function createHud({
     crosshair.style.transform = `translate3d(${state.crosshairX}px, ${state.crosshairY}px, 0)`;
     crosshair.style.setProperty('--gap', `${state.spreadPx.toFixed(1)}px`);
     crosshair.classList.toggle('is-clamped', state.clamped);
-    crosshair.classList.toggle('is-on-target', state.targetOnEnemy && !state.overheated);
-    crosshair.classList.toggle('is-overheated', state.overheated);
+    crosshair.classList.toggle('is-on-target', state.targetOnEnemy);
+    crosshair.classList.remove('is-overheated');
     crosshair.classList.toggle('is-reloading', state.reloading);
 
-    if (state.overheated) {
-      chStatus.textContent = 'OVERHEAT';
-    } else if (state.reloading) {
+    if (state.reloading) {
       chStatus.textContent = `RELOAD ${Math.round(state.reloadProgress * 100)}%`;
     } else {
       chStatus.textContent = '';
     }
 
     weaponName.textContent = state.weaponName.toUpperCase();
-
-    const heatPct = Math.round((state.heat / state.maxHeat) * 100);
-    heatFill.style.width = `${heatPct}%`;
-    heatValue.textContent = `${heatPct}%`;
-
-    const heatRatio = state.heat / state.maxHeat;
-    heatFill.classList.toggle('is-warm', heatRatio >= 0.5 && heatRatio < 0.8);
-    heatFill.classList.toggle('is-hot', heatRatio >= 0.8 || state.overheated);
 
     const ammoPct = state.reloading
       ? Math.round(state.reloadProgress * 100)
@@ -689,18 +706,16 @@ export function createHud({
       weaponBadge.textContent = 'BREAK';
       weaponBadge.className = 'weapon-badge is-reload';
       weaponHintText.textContent = 'Firing paused';
-    } else if (state.overheated) {
-      weaponBadge.textContent = 'OVERHEAT';
-      weaponBadge.className = 'weapon-badge is-overheat';
-      weaponHintText.textContent = 'Cooling down...';
     } else if (state.reloading) {
       weaponBadge.textContent = 'RELOADING';
       weaponBadge.className = 'weapon-badge is-reload';
       weaponHintText.textContent = `${Math.round(state.reloadProgress * 100)}%`;
     } else {
-      weaponBadge.textContent = '';
+      weaponBadge.textContent = state.autoFire ? 'AUTO' : '';
       weaponBadge.className = 'weapon-badge';
-      weaponHintText.textContent = 'LMB fire · R reload';
+      weaponHintText.textContent = state.autoFire
+        ? 'Aim enemy · R reload'
+        : 'LMB fire · R reload';
     }
   }
 
@@ -720,6 +735,7 @@ export function createHud({
   return {
     update,
     setQualitySelection,
+    setAutoFireState,
     setMutedState,
     setPausedVisible,
     spawnMoneyPopup,

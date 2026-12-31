@@ -45,15 +45,13 @@ function createMuzzleFlash(muzzleAnchor) {
   core.position.z = -0.14;
   group.add(core);
 
-  const finGeo = new THREE.PlaneGeometry(0.32, 0.1);
-  const finA = new THREE.Mesh(finGeo, outerMat);
-  finA.position.z = -0.18;
-  group.add(finA);
-
-  const finB = new THREE.Mesh(finGeo, outerMat);
-  finB.position.z = -0.18;
-  finB.rotation.z = Math.PI / 2;
-  group.add(finB);
+  const finGeo = new THREE.PlaneGeometry(0.38, 0.11);
+  for (let i = 0; i < 4; i++) {
+    const fin = new THREE.Mesh(finGeo, outerMat);
+    fin.position.z = -0.18;
+    fin.rotation.z = (i * Math.PI) / 4;
+    group.add(fin);
+  }
 
   const light = new THREE.PointLight(0xffbd5e, 0, 7.0);
   light.position.set(0, 0.04, -0.26);
@@ -129,6 +127,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       hitType: 'sand',
       hasHitNormal: false,
       hitNormal: new THREE.Vector3(0, 1, 0),
+      isHeavyImpact: false,
       quat: new THREE.Quaternion(),
     });
   }
@@ -215,7 +214,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
   let puffCursor = 0;
 
   // Pooled InstancedMesh brass shell casings (zero per-frame geometry/material allocation!)
-  const maxCasingsCap = CASING_CONFIG.high;
+  const maxCasingsCap = CASING_CONFIG.ultra || CASING_CONFIG.high;
   let activeCasingLimit = CASING_CONFIG.medium;
   const casingGeo = new THREE.CylinderGeometry(0.012, 0.013, 0.068, 6);
   const casingMat = new THREE.MeshStandardMaterial({
@@ -230,14 +229,16 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
   fxGroup.add(casingMesh);
   const casings = [];
 
-  function spawnCasing(muzzlePos, dir, barrelIndex) {
+  function spawnCasing(muzzlePos, dir, barrelIndex, ejectPos = null) {
     if (activeCasingLimit <= 0) return;
     if (casings.length >= activeCasingLimit) {
       casings.shift();
     }
     const side = barrelIndex === 0 ? -1 : 1;
     tmpRight.crossVectors(dir, UP).normalize();
-    const spawnPos = muzzlePos.clone().addScaledVector(dir, -1.75).addScaledVector(tmpRight, side * 0.14);
+    const spawnPos = ejectPos
+      ? ejectPos.clone()
+      : muzzlePos.clone().addScaledVector(dir, -1.75).addScaledVector(tmpRight, side * 0.14);
     const vel = tmpRight
       .clone()
       .multiplyScalar(side * randomRange(CASING_CONFIG.speedMin, CASING_CONFIG.speedMax))
@@ -285,7 +286,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     return slot;
   }
 
-  function spawnSplash(point, normal, hitType) {
+  function spawnSplash(point, normal, hitType, { isHeavyImpact = false } = {}) {
     if (hitType === 'sky') return;
 
     const cfg = EFFECTS_CONFIG[hitType] || EFFECTS_CONFIG.sand;
@@ -372,16 +373,20 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       pf.active = true;
       pf.age = 0;
       pf.life = EFFECTS_CONFIG.sand.puffLife;
-      pf.baseSize = EFFECTS_CONFIG.sand.puffSize;
+      pf.baseSize = EFFECTS_CONFIG.sand.puffSize * (isHeavyImpact ? 1.55 : 1.0);
       pf.mat.color.setHex(EFFECTS_CONFIG.sand.puffColor);
       pf.mat.opacity = 0.58;
       pf.mesh.position.copy(point).addScaledVector(tmpNormal, 0.14);
       pf.mesh.scale.setScalar(pf.baseSize);
       pf.mesh.visible = true;
+      if (isHeavyImpact && particleSys) {
+        if (particleSys.emitSmokePuff) particleSys.emitSmokePuff(point, 0.72);
+        if (particleSys.emitGroundDecal) particleSys.emitGroundDecal(point, 0.95);
+      }
     }
   }
 
-  function spawnTracerSlot({ start, end, dir, distance, speed, radius, length, color, hitType, hitNormal }) {
+  function spawnTracerSlot({ start, end, dir, distance, speed, radius, length, color, hitType, hitNormal, isHeavyImpact = false }) {
     let idx = tracerCursor;
     for (let i = 0; i < MAX_TRACERS; i++) {
       const candidate = (tracerCursor + i) % MAX_TRACERS;
@@ -402,6 +407,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     slot.radius = radius;
     slot.length = length;
     slot.hitType = hitType;
+    slot.isHeavyImpact = isHeavyImpact;
     if (hitNormal) {
       slot.hasHitNormal = true;
       slot.hitNormal.copy(hitNormal);
@@ -420,7 +426,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     tracerMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function spawnShot({ start, end, dir, hitType, hitNormal, weapon, barrelIndex = 0 }) {
+  function spawnShot({ start, end, dir, hitType, hitNormal, weapon, barrelIndex = 0, ejectPos = null }) {
     const fIdx = flashes.length > 0 ? barrelIndex % flashes.length : 0;
     const flash = flashes[fIdx];
     flash.group.visible = true;
@@ -434,8 +440,16 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
     if (particleSys && particleSys.emitMuzzleSmoke) {
       particleSys.emitMuzzleSmoke(start, dir);
     }
-    spawnCasing(start, dir, fIdx);
+    spawnCasing(start, dir, fIdx, ejectPos);
 
+    const isHeavyImpact = Boolean(
+      weapon &&
+      (weapon.tracerRadius >= 0.055 ||
+        weapon.id === 'autocannon' ||
+        weapon.id === 'ironcrest_cannon' ||
+        weapon.id === 'tidefall_flak' ||
+        weapon.id === 'solstice_railgun'),
+    );
     const distance = start.distanceTo(end);
     spawnTracerSlot({
       start,
@@ -448,6 +462,7 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       color: weapon.tracerColor,
       hitType,
       hitNormal,
+      isHeavyImpact,
     });
   }
 
@@ -506,7 +521,9 @@ export function createProjectiles(scene, muzzleAnchorOrAnchors, oceanRef = null,
       if (tr.traveled >= tr.distance) {
         tr.active = false;
         tracerMesh.setMatrixAt(i, hiddenMat);
-        spawnSplash(tr.end, tr.hasHitNormal ? tr.hitNormal : null, tr.hitType);
+        spawnSplash(tr.end, tr.hasHitNormal ? tr.hitNormal : null, tr.hitType, {
+          isHeavyImpact: tr.isHeavyImpact,
+        });
       } else {
         tmpPos.copy(tr.start).addScaledVector(tr.dir, tr.traveled);
         tmpScale.set(tr.radius, tr.radius, tr.length);

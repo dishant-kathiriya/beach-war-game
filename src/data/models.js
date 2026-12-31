@@ -94,12 +94,12 @@ export const PACK_MODELS = {
 };
 
 export const TWIN_TURRET_CONFIG = {
-  barrelSpacingX: 0.25,
-  mountY: 0.095,
-  muzzleZ: -2.02,
-  recoilKick: 0.075,
+  barrelSpacingX: 0.68,
+  mountY: -0.14,
+  muzzleZ: -2.04,
+  toeInYaw: 0.025,
+  recoilKick: 0.085,
   recoilRecovery: 18,
-  gunLengthScale: 1.05,
 };
 
 // Optional local drop-in GLB/GLTF override map (no external CDNs).

@@ -54,23 +54,41 @@ export function createEnvironmentLighting(renderer, scene, initialPreset) {
   });
   envScene.add(new THREE.Mesh(domeGeo, domeMat));
 
-  const envRT = pmremGenerator.fromScene(envScene, 0.03);
+  let envRT = pmremGenerator.fromScene(envScene, 0.03);
   scene.environment = envRT.texture;
   scene.environmentIntensity = initialPreset.envIntensity;
-
-  // Clean up temporary bake resources
-  domeGeo.dispose();
-  domeMat.dispose();
-  pmremGenerator.dispose();
 
   function applyQuality(preset) {
     scene.environmentIntensity = preset.envIntensity;
   }
 
+  function applyTheme(theme) {
+    if (!theme) return;
+    if (theme.sky) {
+      domeMat.uniforms.uZenith.value.setHex(theme.sky.zenithColor);
+      domeMat.uniforms.uMid.value.setHex(theme.sky.midColor);
+      domeMat.uniforms.uHorizon.value.setHex(theme.sky.horizonColor);
+      domeMat.uniforms.uSunColor.value.setHex(theme.sky.sunCoreColor);
+    }
+    if (theme.hemi) {
+      domeMat.uniforms.uGround.value.setHex(theme.hemi.groundColor);
+    }
+    if (theme.sun && theme.sun.position) {
+      domeMat.uniforms.uSunDir.value.set(...theme.sun.position).normalize();
+    }
+    const nextRT = pmremGenerator.fromScene(envScene, 0.03);
+    scene.environment = nextRT.texture;
+    envRT.dispose();
+    envRT = nextRT;
+  }
+
   function dispose() {
     scene.environment = null;
     envRT.dispose();
+    domeGeo.dispose();
+    domeMat.dispose();
+    pmremGenerator.dispose();
   }
 
-  return { applyQuality, dispose };
+  return { applyQuality, applyTheme, dispose };
 }

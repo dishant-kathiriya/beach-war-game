@@ -1,8 +1,77 @@
 import * as THREE from 'three';
 import { PARTICLE_PRESETS, PARTICLE_QUALITY } from '../data/particles.js';
+import { SCENE_CONFIG } from '../data/scene.js';
+
+const MAX_DECALS = 48;
 
 function rand(min, max) {
   return min + Math.random() * (max - min);
+}
+
+function getBeachGroundY(x, z) {
+  const cfg = SCENE_CONFIG.beach;
+  let height;
+  if (z >= cfg.bunkerFrontZ) {
+    height = cfg.plateauY;
+  } else if (z >= cfg.shorelineZ) {
+    const t = (z - cfg.bunkerFrontZ) / (cfg.shorelineZ - cfg.bunkerFrontZ);
+    const smoothT = t * t * (3 - 2 * t);
+    height = THREE.MathUtils.lerp(cfg.plateauY, 0, smoothT);
+  } else {
+    const minZ = cfg.centerZ - cfg.depth / 2;
+    const t = THREE.MathUtils.clamp((z - cfg.shorelineZ) / (minZ - cfg.shorelineZ), 0, 1);
+    height = THREE.MathUtils.lerp(0, cfg.underwaterY, t);
+  }
+  const flankDist = Math.max(0, Math.abs(x) - cfg.flankStartX);
+  const flankRise =
+    Math.min(1, flankDist / 50) ** 1.7 * cfg.flankHeight * (z > cfg.shorelineZ - 8 ? 1 : 0.3);
+  const ripple = Math.sin(x * 0.14) * Math.cos(z * 0.16) * 0.11;
+  const rippleMask = z < cfg.bunkerFrontZ - 2 ? 1 : 0.15;
+  return height + flankRise + ripple * rippleMask;
+}
+
+function buildScorchDecalTexture() {
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size / 2;
+
+  const grad = ctx.createRadialGradient(cx, cx, size * 0.04, cx, cx, size * 0.48);
+  grad.addColorStop(0, 'rgba(18, 13, 10, 0.92)');
+  grad.addColorStop(0.32, 'rgba(34, 24, 17, 0.78)');
+  grad.addColorStop(0.62, 'rgba(68, 50, 34, 0.42)');
+  grad.addColorStop(0.85, 'rgba(92, 72, 48, 0.14)');
+  grad.addColorStop(1, 'rgba(92, 72, 48, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Radial blast scorch streaks
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2 + (i % 3) * 0.17;
+    const len = size * (0.28 + ((i * 37) % 10) * 0.018);
+    ctx.save();
+    ctx.translate(cx, cx);
+    ctx.rotate(a);
+    const sg = ctx.createLinearGradient(0, 0, len, 0);
+    sg.addColorStop(0, 'rgba(20, 14, 10, 0.55)');
+    sg.addColorStop(1, 'rgba(20, 14, 10, 0)');
+    ctx.fillStyle = sg;
+    ctx.beginPath();
+    ctx.moveTo(0, -3);
+    ctx.lineTo(len, -1);
+    ctx.lineTo(len, 1);
+    ctx.lineTo(0, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 function createPool(maxCount, geometry, material, name) {
@@ -63,10 +132,48 @@ function createPool(maxCount, geometry, material, name) {
   return { mesh, items, hiddenMat, spawn, clear, maxCount };
 }
 
-export function createParticleSystem({ scene, ocean }) {
+export function createParticleSystem({ scene, ocean, beach = null }) {
   const group = new THREE.Group();
   group.name = 'ParticleSystem';
   scene.add(group);
+
+  const decalTex = buildScorchDecalTexture();
+  const decalGeo = new THREE.PlaneGeometry(1, 1);
+  decalGeo.rotateX(-Math.PI / 2);
+  const decalMat = new THREE.MeshBasicMaterial({
+    map: decalTex,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const decalMesh = new THREE.InstancedMesh(decalGeo, decalMat, MAX_DECALS);
+  decalMesh.name = 'GroundScorchDecals';
+  decalMesh.frustumCulled = false;
+  decalMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const decalHiddenMat = new THREE.Matrix4().makeScale(0, 0, 0);
+  const decalSlots = [];
+  for (let i = 0; i < MAX_DECALS; i++) {
+    decalMesh.setMatrixAt(i, decalHiddenMat);
+    decalSlots.push({
+      active: false,
+      age: 0,
+      life: 16,
+      pos: new THREE.Vector3(),
+      quat: new THREE.Quaternion(),
+      baseScale: 1,
+    });
+  }
+  decalMesh.instanceMatrix.needsUpdate = true;
+  group.add(decalMesh);
+  let decalCursor = 0;
+  let maxDecalsActive = MAX_DECALS;
+  const decalDummy = new THREE.Object3D();
+  const decalNormal = new THREE.Vector3();
+  const decalUp = new THREE.Vector3(0, 1, 0);
+  const decalSpinQuat = new THREE.Quaternion();
 
   const smokeGeo = new THREE.IcosahedronGeometry(0.5, 0);
   const fireGeo = new THREE.IcosahedronGeometry(0.45, 0);
@@ -79,6 +186,7 @@ export function createParticleSystem({ scene, ocean }) {
     PARTICLE_QUALITY.low.maxShockwaves ?? 4,
     PARTICLE_QUALITY.medium.maxShockwaves ?? 10,
     PARTICLE_QUALITY.high.maxShockwaves ?? 16,
+    PARTICLE_QUALITY.ultra.maxShockwaves ?? 24,
   );
   const shockwavePool = [];
   for (let i = 0; i < maxShockwaveCap; i++) {
@@ -157,6 +265,12 @@ export function createParticleSystem({ scene, ocean }) {
   function applyQuality(qualityId) {
     activeTier = PARTICLE_QUALITY[qualityId] || PARTICLE_QUALITY.medium;
     maxShockwaves = Math.min(maxShockwaveCap, activeTier.maxShockwaves ?? 8);
+    maxDecalsActive = Math.min(MAX_DECALS, activeTier.maxDecals ?? MAX_DECALS);
+    for (let i = maxDecalsActive; i < MAX_DECALS; i++) {
+      decalSlots[i].active = false;
+      decalMesh.setMatrixAt(i, decalHiddenMat);
+    }
+    decalMesh.instanceMatrix.needsUpdate = true;
     for (let i = maxShockwaves; i < shockwavePool.length; i++) {
       shockwavePool[i].active = false;
       shockwavePool[i].mesh.visible = false;
@@ -172,6 +286,83 @@ export function createParticleSystem({ scene, ocean }) {
     for (const p of Object.values(pools)) {
       group.add(p.mesh);
     }
+  }
+
+  function sampleGroundY(x, z) {
+    return beach && beach.getGroundHeight ? beach.getGroundHeight(x, z) : getBeachGroundY(x, z);
+  }
+
+  function emitGroundDecal(pos, radius = 1.6) {
+    if (!pos || maxDecalsActive <= 0) return;
+    if (pos.z <= SCENE_CONFIG.beach.shorelineZ) return;
+    const groundY = sampleGroundY(pos.x, pos.z);
+    const waterY = ocean && ocean.getWaterHeight ? ocean.getWaterHeight(pos.x, pos.z) : 0;
+    if (groundY <= waterY) return;
+
+    const idx = decalCursor;
+    decalCursor = (decalCursor + 1) % maxDecalsActive;
+    const slot = decalSlots[idx];
+    slot.active = true;
+    slot.age = 0;
+    slot.life = 15.0;
+    slot.baseScale = Math.max(0.45, radius * 2.0);
+    slot.pos.set(pos.x, groundY + 0.04, pos.z);
+
+    // Align decal to local beach slope normal
+    const eps = 0.6;
+    const hx = sampleGroundY(pos.x + eps, pos.z) - sampleGroundY(pos.x - eps, pos.z);
+    const hz = sampleGroundY(pos.x, pos.z + eps) - sampleGroundY(pos.x, pos.z - eps);
+    decalNormal.set(-hx, 2 * eps, -hz).normalize();
+    slot.quat.setFromUnitVectors(decalUp, decalNormal);
+    decalSpinQuat.setFromAxisAngle(decalUp, Math.random() * Math.PI * 2);
+    slot.quat.multiply(decalSpinQuat);
+
+    decalDummy.position.copy(slot.pos);
+    decalDummy.quaternion.copy(slot.quat);
+    decalDummy.scale.setScalar(slot.baseScale);
+    decalDummy.updateMatrix();
+    decalMesh.setMatrixAt(idx, decalDummy.matrix);
+    decalMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function emitDamageSmoke(pos, scale = 1, includeEmbers = true) {
+    if (!pools) return;
+    const sCfg = PARTICLE_PRESETS.smoke;
+    tmpPos.set(pos.x + rand(-0.25, 0.25), pos.y + rand(0, 0.2), pos.z + rand(-0.25, 0.25));
+    tmpVel.set(rand(-0.7, 0.7), rand(1.9, 3.3), rand(-0.7, 0.7));
+    pools.smoke.spawn({
+      pos: tmpPos,
+      vel: tmpVel,
+      life: rand(sCfg.minLife, sCfg.maxLife * 1.15),
+      startScale: sCfg.startScale * scale * 0.9,
+      peakScale: sCfg.peakScale * scale * 1.15,
+      color: 0x3b3733,
+    });
+    if (includeEmbers && Math.random() < 0.55) {
+      const fCfg = PARTICLE_PRESETS.fire;
+      tmpVel.set(rand(-1.2, 1.2), rand(1.6, 3.6), rand(-1.2, 1.2));
+      pools.fire.spawn({
+        pos: tmpPos,
+        vel: tmpVel,
+        life: rand(0.18, 0.36),
+        startScale: 0.24 * scale,
+        peakScale: 0.65 * scale,
+        color: fCfg.colors[Math.floor(Math.random() * fCfg.colors.length)],
+      });
+    }
+  }
+
+  function emitContrail(pos, scale = 0.55) {
+    if (!pools) return;
+    tmpVel.set(rand(-0.25, 0.25), rand(0.1, 0.45), rand(-0.25, 0.25));
+    pools.smoke.spawn({
+      pos,
+      vel: tmpVel,
+      life: rand(0.55, 0.95),
+      startScale: 0.22 * scale,
+      peakScale: 0.72 * scale,
+      color: 0xdad5cd,
+    });
   }
 
   function emitMuzzleSmoke(pos, dir) {
@@ -410,6 +601,29 @@ export function createParticleSystem({ scene, ocean }) {
     if (shakeAmount > 0) {
       shakeAmount = Math.max(0, shakeAmount - dt * 1.45);
     }
+
+    let decalDirty = false;
+    for (let i = 0; i < maxDecalsActive; i++) {
+      const d = decalSlots[i];
+      if (!d.active) continue;
+      d.age += dt;
+      if (d.age >= d.life) {
+        d.active = false;
+        decalMesh.setMatrixAt(i, decalHiddenMat);
+        decalDirty = true;
+      } else if (d.age > d.life - 2.5) {
+        const fade = Math.max(0.01, (d.life - d.age) / 2.5);
+        decalDummy.position.copy(d.pos);
+        decalDummy.quaternion.copy(d.quat);
+        decalDummy.scale.setScalar(d.baseScale * fade);
+        decalDummy.updateMatrix();
+        decalMesh.setMatrixAt(i, decalDummy.matrix);
+        decalDirty = true;
+      }
+    }
+    if (decalDirty) {
+      decalMesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   function reset() {
@@ -419,6 +633,12 @@ export function createParticleSystem({ scene, ocean }) {
       shockwavePool[i].active = false;
       shockwavePool[i].mesh.visible = false;
     }
+    for (let i = 0; i < MAX_DECALS; i++) {
+      decalSlots[i].active = false;
+      decalMesh.setMatrixAt(i, decalHiddenMat);
+    }
+    decalMesh.instanceMatrix.needsUpdate = true;
+    decalCursor = 0;
     flashTimer = 0;
     flashLight.intensity = 0;
     shakeAmount = 0;
@@ -439,6 +659,11 @@ export function createParticleSystem({ scene, ocean }) {
       group.remove(shockwavePool[i].mesh);
       shockwavePool[i].mat.dispose();
     }
+    group.remove(decalMesh);
+    decalMesh.dispose();
+    decalGeo.dispose();
+    decalMat.dispose();
+    decalTex.dispose();
     smokeGeo.dispose();
     fireGeo.dispose();
     sprayGeo.dispose();
@@ -456,6 +681,9 @@ export function createParticleSystem({ scene, ocean }) {
     group,
     emitMuzzleSmoke,
     emitSmokePuff,
+    emitDamageSmoke,
+    emitContrail,
+    emitGroundDecal,
     emitWaterSpray,
     emitExplosion,
     emitBigExplosion,

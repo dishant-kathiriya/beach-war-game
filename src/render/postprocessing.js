@@ -84,10 +84,32 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
   const sunWorldDir = new THREE.Vector3(...SCENE_CONFIG.lights.sun.position).normalize();
   const tempSun = new THREE.Vector3();
 
+  const MAX_ULTRA_MSAA_PIXELS = 2500000;
   let currentQualityId = initialQualityId;
   let enabled = false;
+  let currentSamples = 0;
 
-  const composer = new EffectComposer(renderer);
+  function computeDesiredSamples(qualityId, logicalW, logicalH, dpr) {
+    if (qualityId !== 'ultra') return 0;
+    const backingPixels = Math.round(logicalW * dpr) * Math.round(logicalH * dpr);
+    if (backingPixels > MAX_ULTRA_MSAA_PIXELS) return 0;
+    const maxCap = renderer.capabilities.maxSamples || 0;
+    return Math.min(2, maxCap);
+  }
+
+  function createComposerTarget(logicalW, logicalH, dpr, samples) {
+    const bw = Math.max(1, Math.round(logicalW * dpr));
+    const bh = Math.max(1, Math.round(logicalH * dpr));
+    return new THREE.WebGLRenderTarget(bw, bh, {
+      type: THREE.HalfFloatType,
+      samples,
+    });
+  }
+
+  const initialDpr = renderer.getPixelRatio();
+  currentSamples = computeDesiredSamples(initialQualityId, width, height, initialDpr);
+  const initialRT = createComposerTarget(width, height, initialDpr, currentSamples);
+  const composer = new EffectComposer(renderer, initialRT);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
@@ -95,7 +117,7 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
     new THREE.Vector2(Math.max(1, Math.round(width * 0.5)), Math.max(1, Math.round(height * 0.5))),
     0.16,
     0.35,
-    0.94,
+    0.98,
   );
   composer.addPass(bloomPass);
 
@@ -113,7 +135,7 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
     bloomPass.enabled = cfg.bloom;
     bloomPass.strength = cfg.bloomStrength;
     bloomPass.radius = cfg.bloomRadius;
-    bloomPass.threshold = cfg.bloomThreshold;
+    bloomPass.threshold = Math.max(0.96, cfg.bloomThreshold);
 
     gradePass.enabled = cfg.grade;
     gradePass.uniforms.uGodRaysStrength.value = cfg.godRaysStrength;
@@ -129,8 +151,14 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
   function onResize() {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    const dpr = renderer.getPixelRatio();
     const cfg = POSTPROCESSING_CONFIG[currentQualityId] || POSTPROCESSING_CONFIG.medium;
-    composer.setPixelRatio(renderer.getPixelRatio());
+    const nextSamples = computeDesiredSamples(currentQualityId, w, h, dpr);
+    if (nextSamples !== currentSamples) {
+      currentSamples = nextSamples;
+      composer.reset(createComposerTarget(w, h, dpr, currentSamples));
+    }
+    composer.setPixelRatio(dpr);
     composer.setSize(w, h);
     bloomPass.setSize(
       Math.max(1, Math.round(w * cfg.bloomScale)),
@@ -157,13 +185,18 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
     composer.render();
   }
 
+  function applyTheme(theme) {
+    if (theme && theme.sun && theme.sun.position) {
+      sunWorldDir.set(...theme.sun.position).normalize();
+    }
+  }
+
   function isEnabled() {
     return enabled;
   }
 
   function dispose() {
-    if (composer.renderTarget1) composer.renderTarget1.dispose();
-    if (composer.renderTarget2) composer.renderTarget2.dispose();
+    composer.dispose();
     if (bloomPass.dispose) bloomPass.dispose();
   }
 
@@ -171,6 +204,7 @@ export function createPostProcessing(renderer, scene, camera, initialQualityId =
 
   return {
     applyQuality,
+    applyTheme,
     onResize,
     render,
     isEnabled,

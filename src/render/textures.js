@@ -87,29 +87,42 @@ function generateHeightField(type, size, seed) {
       const grain = rng();
 
       if (type === 'sand') {
-        const ripple = Math.sin(v * twoPi * 3 + Math.sin(u * twoPi * 2) * 1.1) * 0.5 + 0.5;
-        const duneVar = Math.sin(u * twoPi * 4 - v * twoPi * 3) * 0.18 + 0.5;
-        const h = THREE.MathUtils.clamp(ripple * 0.24 + duneVar * 0.36 + grain * 0.34, 0, 1);
+        // Asymmetric wind-blown sand ripples + micro-grain + subtle shell/pebble flecks
+        const phase = v * twoPi * 5 + Math.sin(u * twoPi * 2) * 1.15 + Math.cos(u * twoPi * 4) * 0.35;
+        const ripple = Math.pow(0.5 + 0.5 * Math.sin(phase), 1.35);
+        const crossDune = Math.sin(u * twoPi * 3 - v * twoPi * 2) * 0.16 + 0.5;
+        const shellFleck = grain > 0.992 ? 0.22 : grain < 0.015 ? -0.14 : 0;
+        const h = THREE.MathUtils.clamp(
+          ripple * 0.34 + crossDune * 0.28 + grain * 0.3 + shellFleck,
+          0,
+          1,
+        );
         heights[i] = h;
-        albedo[i] = 0.89 + h * 0.14;
-        roughness[i] = 0.84 + (1 - h) * 0.14;
+        albedo[i] = THREE.MathUtils.clamp(0.87 + h * 0.15 + (shellFleck > 0 ? 0.06 : 0), 0, 1);
+        roughness[i] = THREE.MathUtils.clamp(0.82 + (1 - ripple) * 0.12 + (grain - 0.5) * 0.08, 0.72, 0.98);
       } else if (type === 'concrete') {
         const seamX = x % Math.floor(size / 2) < 2 ? -0.35 : 0;
         const seamY = y % Math.floor(size / 2) < 2 ? -0.3 : 0;
+        const pit = grain < 0.025 ? -0.26 : 0;
         const mottling =
           Math.sin(u * twoPi * 3) * Math.cos(v * twoPi * 3) * 0.18 +
           Math.sin(u * twoPi * 7 + v * twoPi * 5) * 0.1;
-        const h = THREE.MathUtils.clamp(0.54 + mottling + (grain - 0.5) * 0.26 + seamX + seamY, 0, 1);
+        const h = THREE.MathUtils.clamp(0.54 + mottling + (grain - 0.5) * 0.26 + seamX + seamY + pit, 0, 1);
         heights[i] = h;
-        albedo[i] = 0.82 + h * 0.22;
-        roughness[i] = 0.76 + (1 - h) * 0.2;
+        albedo[i] = 0.8 + h * 0.23;
+        roughness[i] = 0.74 + (1 - h) * 0.22;
       } else if (type === 'burlap') {
-        const weaveX = Math.sin(u * twoPi * 28) * 0.5 + 0.5;
-        const weaveY = Math.sin(v * twoPi * 22) * 0.5 + 0.5;
-        const crease = Math.sin(u * twoPi * 2 + v * twoPi) * 0.1;
-        const h = THREE.MathUtils.clamp(weaveX * 0.35 + weaveY * 0.35 + crease + grain * 0.22, 0, 1);
+        const weaveX = Math.sin(u * twoPi * 32) * 0.5 + 0.5;
+        const weaveY = Math.sin(v * twoPi * 26) * 0.5 + 0.5;
+        const stitchSeam = Math.abs(v - 0.5) < 0.018 && ((x >> 2) % 2 === 0) ? -0.22 : 0;
+        const crease = Math.sin(u * twoPi * 2 + v * twoPi) * 0.12;
+        const h = THREE.MathUtils.clamp(
+          weaveX * 0.36 + weaveY * 0.36 + crease + grain * 0.22 + stitchSeam,
+          0,
+          1,
+        );
         heights[i] = h;
-        albedo[i] = 0.8 + h * 0.26;
+        albedo[i] = 0.78 + h * 0.27;
         roughness[i] = 0.86 + (1 - h) * 0.12;
       } else if (type === 'rock') {
         const strata = Math.sin(v * twoPi * 5 + Math.sin(u * twoPi * 3) * 1.4) * 0.5 + 0.5;

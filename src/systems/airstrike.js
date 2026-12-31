@@ -228,8 +228,15 @@ export function createAirStrikeSystem({
     if (projectiles && projectiles.spawnSplash) {
       projectiles.spawnSplash(point, new THREE.Vector3(0, 1, 0), 'enemyBoat');
     }
-    if (particles && particles.emitExplosion) {
-      particles.emitExplosion(point, 1.55);
+    if (particles) {
+      if (particles.emitBigExplosion) {
+        particles.emitBigExplosion(point, 1.8, { shake: 0.28 });
+      } else if (particles.emitExplosion) {
+        particles.emitExplosion(point, 1.55);
+      }
+      if (particles.emitGroundDecal) {
+        particles.emitGroundDecal(point, 3.6);
+      }
       const waterY = ocean && ocean.getWaterHeight ? ocean.getWaterHeight(point.x, point.z) : 0;
       const groundY = beach && beach.getGroundHeight ? beach.getGroundHeight(point.x, point.z) : 0;
       if (groundY < waterY && particles.emitWaterSpray) {
@@ -284,6 +291,7 @@ export function createAirStrikeSystem({
         z: planeZ,
         dropXs,
         targetY: groundY,
+        contrailTimer: 0,
       });
     }
 
@@ -332,6 +340,14 @@ export function createAirStrikeSystem({
     for (let i = planes.length - 1; i >= 0; i--) {
       const pl = planes[i];
       pl.model.root.position.x += cfg.planeSpeed * dt;
+      pl.contrailTimer -= dt;
+      if (pl.contrailTimer <= 0 && particles && particles.emitContrail) {
+        pl.contrailTimer = 0.06;
+        particles.emitContrail(
+          new THREE.Vector3(pl.model.root.position.x - 4.2, pl.y, pl.z),
+          0.75,
+        );
+      }
 
       for (const drop of pl.dropXs) {
         if (!drop.dropped && pl.model.root.position.x >= drop.x) {

@@ -245,6 +245,9 @@ export function createTroopManager({ scene, enemies, projectiles, modelLib = nul
       model = createTroopModel(cfg, id);
     }
     const [x, y, z] = TROOP_SLOTS[slotIndex];
+    model.root.traverse((obj) => {
+      if (obj.isMesh) obj.frustumCulled = false;
+    });
     model.root.position.set(x, y, z);
     troopGroup.add(model.root);
 

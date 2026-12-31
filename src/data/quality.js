@@ -1,4 +1,4 @@
-export const QUALITY_ORDER = ['low', 'medium', 'high'];
+export const QUALITY_ORDER = ['low', 'medium', 'high', 'ultra'];
 export const DEFAULT_QUALITY = 'medium';
 
 export function isWebview() {
@@ -53,6 +53,18 @@ export const QUALITY_PRESETS = {
     shadowMapSize: 2048,
     pmremSize: 256,
   },
+  ultra: {
+    id: 'ultra',
+    label: 'Ultra',
+    shortLabel: 'ULTRA',
+    textureSize: 1024,
+    useNormalMaps: true,
+    anisotropy: 16,
+    envIntensity: 1.22,
+    maxPixelRatio: 2.0,
+    shadowMapSize: 4096,
+    pmremSize: 256,
+  },
 };
 
 export const PBR_CONFIG = {
@@ -64,11 +76,11 @@ export const PBR_CONFIG = {
     metal: [1, 1],
   },
   normalScales: {
-    sand: 0.2,
-    concrete: 0.3,
-    burlap: 0.28,
-    rock: 0.45,
-    metal: 0.1,
+    sand: 0.28,
+    concrete: 0.34,
+    burlap: 0.32,
+    rock: 0.48,
+    metal: 0.14,
   },
   seed: 1337,
 };

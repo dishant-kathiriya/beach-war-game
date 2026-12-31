@@ -74,16 +74,17 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
 
   function applyQualityToClone(root) {
     const isLow = activeQualityId === 'low';
-    const isHigh = activeQualityId === 'high';
+    const isHigh = activeQualityId === 'high' || activeQualityId === 'ultra';
     root.traverse((obj) => {
       if (!obj.isMesh) return;
+      obj.frustumCulled = false;
       obj.castShadow = !isLow;
       obj.receiveShadow = isHigh;
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
           if (mat.isMeshStandardMaterial) {
-            mat.envMapIntensity = isLow ? 0.15 : (isHigh ? 0.58 : 0.38);
+            mat.envMapIntensity = isLow ? 0.15 : (activeQualityId === 'ultra' ? 0.72 : (isHigh ? 0.58 : 0.38));
             mat.needsUpdate = true;
           }
         }
@@ -213,6 +214,10 @@ export function createModelLibrary({ qualityId = 'medium' } = {}) {
       scene: clonedScene,
       mixer,
       play,
+      getState() {
+        return currentState;
+      },
+      hitDuration: entry.clips.hit ? Math.min(0.45, Math.max(0.18, entry.clips.hit.duration * 0.85)) : 0.28,
       resetPose() {
         mixer.stopAllAction();
         mixer.setTime(0);

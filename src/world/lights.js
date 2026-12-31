@@ -51,6 +51,7 @@ export function createLights(scene) {
 
   function applyQuality(preset) {
     if (!preset) return;
+    sunLight.castShadow = preset.id !== 'low';
     const size = preset.shadowMapSize;
     if (sunLight.shadow.mapSize.x !== size || sunLight.shadow.mapSize.y !== size) {
       sunLight.shadow.mapSize.set(size, size);
@@ -61,5 +62,19 @@ export function createLights(scene) {
     }
   }
 
-  return { sunLight, hemiLight, rearFillLight, sideBounceLight, applyQuality };
+  function applyTheme(theme) {
+    if (!theme) return;
+    if (theme.sun) {
+      sunLight.color.setHex(theme.sun.color);
+      sunLight.intensity = theme.sun.intensity;
+      if (theme.sun.position) sunLight.position.set(...theme.sun.position);
+    }
+    if (theme.hemi) {
+      hemiLight.color.setHex(theme.hemi.skyColor);
+      hemiLight.groundColor.setHex(theme.hemi.groundColor);
+      hemiLight.intensity = theme.hemi.intensity;
+    }
+  }
+
+  return { sunLight, hemiLight, rearFillLight, sideBounceLight, applyQuality, applyTheme };
 }
